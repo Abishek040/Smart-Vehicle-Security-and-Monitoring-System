@@ -26,6 +26,8 @@ class DeviceManager:
         self.command_poll_interval_s = command_poll_interval_s
         self._last_hb_ms = -heartbeat_interval_s * 1000
         self._last_poll_ms = 0
+        self.remote_config = None
+        self._in_trip = False
 
     def send_heartbeat(self):
         if not self.wifi.is_connected():
@@ -35,11 +37,14 @@ class DeviceManager:
             "firmware_version": self.firmware_version,
             "rssi_dbm": self.wifi.rssi(),
         }
-        ok, _ = self.api_client.post("/api/device/heartbeat", payload, retry=False)
+        ok, resp = self.api_client.post("/api/device/heartbeat", payload, retry=False)
+        if ok and isinstance(resp, dict):
+            self.remote_config = resp.get("config")
         self._last_hb_ms = time.ticks_ms()
         return ok
 
-    def tick(self):
+    def tick(self, in_trip=False):
+        self._in_trip = in_trip
         if not self.wifi.is_connected():
             return
         now = time.ticks_ms()
@@ -73,6 +78,12 @@ class DeviceManager:
 
         if cmd_type == "ENROL_FINGERPRINT":
             slot_id = int(payload.get("suggested_slot_id", 1))
+            if self._in_trip:  # enrolment blocks impact monitoring
+                self.api_client.post(
+                    "/api/device/command-ack",
+                    {"command_id": cmd_id, "status": "FAILED", "result_message": "Trip active; retry when parked"},
+                )
+                return
             ok, msg = self.fingerprint.enroll_finger(
                 slot_id,
                 lcd_callback=lambda l1, l2: self.lcd.show(l1, l2),

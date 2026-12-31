@@ -19,6 +19,9 @@ from backend.utils.security import login_required_api, login_required_page
 dashboard_bp = Blueprint("dashboard", __name__)
 
 
+from backend.utils.validators import is_valid_phone, safe_float
+
+
 def _heartbeat_timeout() -> int:
     row = db.session.get(SystemSetting, "heartbeat_timeout_seconds")
     if row:
@@ -275,6 +278,22 @@ def api_update_settings():
         "accident_cooldown_seconds",
         "event_confirmation_window_seconds",
     }
+    limits = {
+        "heartbeat_timeout_seconds": (20, 600),
+        "gps_reporting_interval_seconds": (2, 300),
+        "impact_accel_threshold_g": (1.5, 7.5),
+        "impact_gyro_threshold_dps": (50, 490),
+        "accident_cooldown_seconds": (5, 3600),
+        "event_confirmation_window_seconds": (5, 120),
+    }
+    for key, value in data.items():  # validate everything before saving anything
+        if key in limits:
+            low, high = limits[key]
+            number = safe_float(value)
+            if number is None or not low <= number <= high:
+                return jsonify({"ok": False, "error": f"{key} must be between {low} and {high}."}), 400
+        if key == "owner_phone_number" and not is_valid_phone(str(value).strip()):
+            return jsonify({"ok": False, "error": "Invalid owner phone number."}), 400
     updated = []
     for key, value in data.items():
         if key not in allowed_keys:

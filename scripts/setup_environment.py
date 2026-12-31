@@ -1,7 +1,6 @@
 """Environment bootstrap helper: copies .env.example to .env if missing."""
 
 import secrets
-import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent

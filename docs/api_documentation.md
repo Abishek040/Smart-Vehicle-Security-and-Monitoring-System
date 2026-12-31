@@ -48,3 +48,9 @@ All API responses return JSON with an `ok` boolean.
 | `POST` | `/api/devices/<device_id>/rotate-token` | Rotate device API token |
 | `POST` | `/api/devices/<device_id>/commands` | Queue device command (`PING`, etc.) |
 | `GET/PUT` | `/api/settings` | Read/update operational thresholds & SMS recipient |
+
+## Audit changes
+- Heartbeat response includes `config` (detection thresholds, windows, GPS interval).
+- Accident event accepts optional `age_seconds` for buffered uploads. `driver_id` from devices is ignored.
+- Command ack `status` must be `COMPLETED` or `FAILED`; enrolment also needs `result.fingerprint_id` equal to the requested slot.
+- `PUT /api/settings` returns 400 for out-of-range values. Hard-deleting a vehicle with history returns 409.

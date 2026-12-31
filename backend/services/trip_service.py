@@ -66,6 +66,9 @@ def complete_trip(
         trip = Trip.query.filter_by(
             session_id=session_id, vehicle_id=vehicle.vehicle_id
         ).first()
+    if session_id and (trip is None or trip.trip_status != "ACTIVE"):
+        return trip  # stale or unknown session: never end a newer trip
+
     if trip is None:
         trip = (
             Trip.query.filter_by(vehicle_id=vehicle.vehicle_id, trip_status="ACTIVE")

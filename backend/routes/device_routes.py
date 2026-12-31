@@ -9,6 +9,7 @@ from backend.models import (
     FingerprintMapping,
     SensorTelemetry,
     SystemSetting,
+    Trip,
     Vehicle,
 )
 from backend.services.accident_service import record_accident_event, update_event_confirmation
@@ -37,6 +38,24 @@ def _heartbeat_timeout() -> int:
         except ValueError:
             pass
     return int(current_app.config.get("HEARTBEAT_TIMEOUT_SECONDS", 45))
+
+
+def _device_config() -> dict:
+    """Detection settings edited on the dashboard, delivered to the Pico."""
+    keys = (
+        "impact_accel_threshold_g",
+        "impact_gyro_threshold_dps",
+        "event_confirmation_window_seconds",
+        "accident_cooldown_seconds",
+        "gps_reporting_interval_seconds",
+    )
+    out = {}
+    for key in keys:
+        row = db.session.get(SystemSetting, key)
+        value = safe_float(row.value) if row else None
+        if value is not None:
+            out[key] = value
+    return out
 
 
 # ---------------- Owner Device Management APIs ----------------
@@ -171,6 +190,7 @@ def device_heartbeat():
             "status": "ONLINE",
             "lock_status": vehicle.lock_status if vehicle else "LOCKED",
             "trip_status": vehicle.trip_status if vehicle else "INACTIVE",
+            "config": _device_config(),
             "pending_commands_count": DeviceCommand.query.filter_by(
                 device_id=device.device_id, command_status="PENDING"
             ).count(),
@@ -300,9 +320,14 @@ def device_sensor_data():
     if gyro_mag is None:
         gyro_mag = math.sqrt(gx * gx + gy * gy + gz * gz)
 
+    sid = data.get("session_id")
+    trip = db.session.get(Trip, str(sid)) if sid else None
+    if trip is None or trip.vehicle_id != vehicle.vehicle_id:
+        sid = None
+
     row = SensorTelemetry(
         vehicle_id=vehicle.vehicle_id,
-        session_id=data.get("session_id"),
+        session_id=sid,
         accel_x=ax,
         accel_y=ay,
         accel_z=az,
@@ -376,7 +401,9 @@ def device_command_ack():
 
     data = request.get_json(silent=True) or {}
     command_id = str(data.get("command_id", "")).strip()
-    status = str(data.get("status", "COMPLETED")).strip().upper()
+    status = str(data.get("status", "")).strip().upper()
+    if status not in {"COMPLETED", "FAILED"}:
+        return jsonify({"ok": False, "error": "status must be COMPLETED or FAILED."}), 400
     result_message = str(data.get("result_message", "")).strip()
     result_payload = data.get("result") if isinstance(data.get("result"), dict) else {}
 
@@ -384,20 +411,27 @@ def device_command_ack():
     if not cmd or cmd.device_id != device.device_id:
         return jsonify({"ok": False, "error": "Command not found for this device."}), 404
 
+    if cmd.command_status not in {"PENDING", "SENT"}:
+        return jsonify({"ok": True, "command": cmd.to_dict()})  # already acknowledged
+
     acknowledge_command(cmd, status=status, result_message=result_message)
 
     # Update FingerprintMapping automatically after remote R307 enrolment finishes
     if cmd.command_type == "ENROL_FINGERPRINT":
         mapping_id = cmd.payload.get("mapping_id")
         mapping = db.session.get(FingerprintMapping, mapping_id) if mapping_id else None
-        if mapping:
-            if status == "COMPLETED":
-                assigned_slot = safe_int(result_payload.get("fingerprint_id"))
-                if assigned_slot is not None:
-                    mapping.fingerprint_id = assigned_slot
-                mapping.enrolment_status = "ENROLLED"
-            else:
-                mapping.enrolment_status = "FAILED"
+        slot = safe_int(cmd.payload.get("suggested_slot_id"))
+        if mapping and mapping.fingerprint_id == slot:
+            # ENROLLED only when the sensor reports the slot we asked for.
+            proven = status == "COMPLETED" and safe_int(result_payload.get("fingerprint_id")) == slot
+            mapping.enrolment_status = "ENROLLED" if proven else "FAILED"
             db.session.commit()
+    elif cmd.command_type == "DELETE_FINGERPRINT" and status == "COMPLETED":
+        for m in FingerprintMapping.query.filter_by(
+            vehicle_id=device.vehicle_id,
+            fingerprint_id=safe_int(cmd.payload.get("fingerprint_id")),
+        ).all():
+            m.enrolment_status = "REVOKED"
+        db.session.commit()
 
     return jsonify({"ok": True, "command": cmd.to_dict()})

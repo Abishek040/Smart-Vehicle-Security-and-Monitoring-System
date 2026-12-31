@@ -97,7 +97,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       <tr><td class="mono">${SVS.escapeHtml(e.event_id)}</td><td>${e.acceleration_magnitude} g</td><td>${e.gyroscope_magnitude}</td><td>${SVS.statusBadge(e.event_status)}</td></tr>`).join("") : `<tr><td colspan="4" class="empty-state">No suspected impact events.</td></tr>`;
 
     const loc = v.last_location;
-    if (loc) {
+    if (loc && window.L) {
       const map = L.map("vd-map").setView([loc.latitude, loc.longitude], 14);
       L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap" }).addTo(map);
       if (res.track.length > 1) {

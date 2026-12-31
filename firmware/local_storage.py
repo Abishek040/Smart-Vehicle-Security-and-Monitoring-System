@@ -10,6 +10,10 @@ except ImportError:
     import json
 
 import logger
+import random
+import time
+
+_BOOT = random.getrandbits(32)
 
 
 class LocalEventBuffer:
@@ -18,12 +22,18 @@ class LocalEventBuffer:
         self.max_entries = max_entries
 
     def append(self, endpoint, payload):
-        entry = {"endpoint": endpoint, "payload": payload}
+        entry = {"endpoint": endpoint, "payload": payload, "boot": _BOOT, "ms": time.ticks_ms()}
         try:
             lines = self._read_lines()
             lines.append(json.dumps(entry))
-            if len(lines) > self.max_entries:
-                lines = lines[-self.max_entries:]
+            while len(lines) > self.max_entries:
+                # Drop the oldest non-accident entry first.
+                for i, line in enumerate(lines):
+                    if "accident-event" not in line:
+                        del lines[i]
+                        break
+                else:
+                    del lines[0]
             with open(self.filepath, "w") as f:
                 for line in lines:
                     f.write(line + "\n")
@@ -45,11 +55,20 @@ class LocalEventBuffer:
                 break
             try:
                 item = json.loads(line)
-                ok, _ = api_client.post(item["endpoint"], item["payload"], retry=False)
+                payload = item["payload"]
+                if item.get("boot") == _BOOT:
+                    payload["age_seconds"] = time.ticks_diff(time.ticks_ms(), item["ms"]) // 1000
+                ok, resp = api_client.post(item["endpoint"], payload, retry=False)
+                status = resp.get("status_code") if isinstance(resp, dict) else None
                 if ok:
                     sent += 1
+                elif status in (400, 404, 409, 422):
+                    logger.warn("STORAGE", "Dropping rejected entry (HTTP {})".format(status))
                 else:
                     remaining.append(line)
+                    if status is None:  # server unreachable: stop, do not stall
+                        remaining.extend(lines[idx + 1:])
+                        break
             except Exception:
                 remaining.append(line)
         try:

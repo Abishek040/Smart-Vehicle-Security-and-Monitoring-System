@@ -135,7 +135,11 @@ window.SVS = (function () {
         const fn = confirmCallback;
         confirmCallback = null;
         closeModal("confirm-modal");
-        if (typeof fn === "function") await fn();
+        try {
+          if (typeof fn === "function") await fn();
+        } catch (err) {
+          toast(err.message, "danger");
+        }
       });
     }
 

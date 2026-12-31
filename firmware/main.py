@@ -4,13 +4,14 @@ Educational tabletop bike prototype ONLY.
 Lock/unlock control drives a low-voltage demonstration LED or small servo on GP20.
 """
 
+import random
 import time
 import logger
 
 try:
     import config
 except ImportError:
-    import config_example as config  # fallback if user has not copied config.py yet
+    raise SystemExit("config.py missing: copy config.example.py to config.py and edit it.")
 
 try:
     from machine import I2C, Pin, WDT
@@ -35,6 +36,27 @@ from trip_manager import TripManager
 from wifi_manager import WifiManager
 
 
+_boot_id = "{:08x}".format(random.getrandbits(32))
+
+
+def _read_imu(imu):
+    try:
+        return imu.read()
+    except Exception as exc:  # loose wire or I2C glitch must not stop the loop
+        logger.warn("MPU6500", "Read failed: {}".format(exc))
+        return None
+
+
+def _apply_config(cfg, detector, trip_mgr):
+    if not cfg:
+        return
+    detector.accel_threshold_g = cfg.get("impact_accel_threshold_g", detector.accel_threshold_g)
+    detector.gyro_threshold_dps = cfg.get("impact_gyro_threshold_dps", detector.gyro_threshold_dps)
+    detector.confirm_window_s = int(cfg.get("event_confirmation_window_seconds", detector.confirm_window_s))
+    detector.cooldown_s = int(cfg.get("accident_cooldown_seconds", detector.cooldown_s))
+    trip_mgr.gps_interval_s = int(cfg.get("gps_reporting_interval_seconds", trip_mgr.gps_interval_s))
+
+
 def _send_accident_event(api_client, storage, vehicle_id, trip_mgr, evt_type, sample, gps_payload):
     payload = {
         "vehicle_id": vehicle_id,
@@ -51,7 +73,7 @@ def _send_accident_event(api_client, storage, vehicle_id, trip_mgr, evt_type, sa
         "gyroscope_magnitude": sample.get("gyroscope_magnitude"),
         "latitude": gps_payload.get("latitude") if gps_payload.get("gps_fix") else None,
         "longitude": gps_payload.get("longitude") if gps_payload.get("gps_fix") else None,
-        "dedup_key": "{}-{}".format(vehicle_id, time.ticks_ms()),
+        "dedup_key": "{}-{}-{}".format(vehicle_id, _boot_id, time.ticks_ms()),
         "notes": "Reported from Pico 2 W ({}).".format(evt_type),
     }
     ok, _ = api_client.post("/api/device/accident-event", payload, retry=True)
@@ -89,8 +111,12 @@ def main():
     gps.init()
 
     imu = MPU6500(i2c, address=config.MPU6500_ADDR)
-    if imu.init():
-        imu.calibrate(samples=40)
+    try:
+        if imu.init():
+            imu.calibrate(samples=40)
+    except Exception as exc:
+        imu.available = False
+        logger.error("MPU6500", "Disabled: {}".format(exc))
 
     # 3. Network, API client, and offline event buffer
     wifi = WifiManager(config.WIFI_SSID, config.WIFI_PASSWORD, config.WIFI_CONNECT_TIMEOUT_S)
@@ -138,10 +164,13 @@ def main():
         buzzer.tick()
         wifi.tick()
         gps.poll()
-        dev_mgr.tick()
+        # No slow network work while the driver is deciding on an alert.
+        if not detector.pending:
+            dev_mgr.tick(in_trip=trip_mgr.is_active)
+            _apply_config(dev_mgr.remote_config, detector, trip_mgr)
 
         # Periodically flush offline buffer when back online
-        if wifi.is_connected() and time.ticks_diff(now, last_flush_ms) >= 15000:
+        if not detector.pending and wifi.is_connected() and time.ticks_diff(now, last_flush_ms) >= 15000:
             last_flush_ms = now
             storage.flush(api, max_batch=3)
 
@@ -173,7 +202,7 @@ def main():
         # Sample MPU6500 at configured interval
         if imu.available and time.ticks_diff(now, last_imu_ms) >= config.MPU_SAMPLE_INTERVAL_MS:
             last_imu_ms = now
-            latest_imu = imu.read()
+            latest_imu = _read_imu(imu)
             if detector.evaluate_sample(latest_imu):
                 leds.set_alert()
                 buzzer.beep_alert()
@@ -210,6 +239,8 @@ def main():
                 lcd.show("TRIP ACTIVE", gps_txt)
             else:
                 lcd.show("SMART VEHICLE", "PLACE YOUR FINGER")
+            if not trip_mgr.is_active:
+                leds.set_red(False)
 
         time.sleep_ms(20)
 

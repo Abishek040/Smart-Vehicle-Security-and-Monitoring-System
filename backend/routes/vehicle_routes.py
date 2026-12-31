@@ -15,7 +15,7 @@ from backend.models import (
 )
 from backend.services.device_service import register_or_get_device
 from backend.services.gps_service import get_latest_valid_location
-from backend.services.trip_service import get_active_trip
+from backend.services.trip_service import complete_trip, get_active_trip
 from backend.utils.security import login_required_api
 from backend.utils.validators import is_valid_id
 
@@ -94,6 +94,13 @@ def create_vehicle():
         )
     if active_status not in {"ACTIVE", "INACTIVE"}:
         active_status = "ACTIVE"
+
+    if device_id:
+        if not is_valid_id(device_id):
+            return jsonify({"ok": False, "error": "Invalid device_id format."}), 400
+        taken = db.session.get(Device, device_id)
+        if taken and taken.vehicle_id:
+            return jsonify({"ok": False, "error": f"Device '{device_id}' is already assigned to {taken.vehicle_id}."}), 409
 
     vehicle = Vehicle(
         vehicle_id=vehicle_id,
@@ -231,9 +238,12 @@ def update_vehicle(vehicle_id: str):
     issued_token = None
     if "device_id" in data:
         new_dev_id = str(data.get("device_id") or "").strip().upper()
+        if new_dev_id and not is_valid_id(new_dev_id):
+            return jsonify({"ok": False, "error": "Invalid device_id format."}), 400
+        if vehicle.device and vehicle.device.device_id != new_dev_id:
+            vehicle.device.vehicle_id = None
+            db.session.flush()  # release the unique pairing first
         if new_dev_id:
-            if vehicle.device and vehicle.device.device_id != new_dev_id:
-                vehicle.device.vehicle_id = None
             dev = db.session.get(Device, new_dev_id)
             if dev:
                 if dev.vehicle_id and dev.vehicle_id != vehicle_id:
@@ -270,7 +280,14 @@ def delete_vehicle(vehicle_id: str):
         return jsonify({"ok": False, "error": "Vehicle not found."}), 404
 
     hard = request.args.get("hard", "0") == "1"
+    active = get_active_trip(vehicle_id)
+    if active:
+        complete_trip(vehicle=vehicle, session_id=active.session_id)
+
     if hard:
+        history = (Trip, AccidentEvent, GpsLocation)
+        if any(m.query.filter_by(vehicle_id=vehicle_id).first() for m in history):
+            return jsonify({"ok": False, "error": "Vehicle has history; deactivate it instead."}), 409
         if vehicle.device:
             vehicle.device.vehicle_id = None
         db.session.delete(vehicle)

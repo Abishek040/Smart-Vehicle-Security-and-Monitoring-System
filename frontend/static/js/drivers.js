@@ -17,7 +17,7 @@ document.addEventListener("DOMContentLoaded", () => {
       : `<span style="color:var(--text-muted);font-size:12px;">No vehicles registered yet.</span>`;
 
     const sel = document.getElementById("enrol-vehicle");
-    sel.innerHTML = vehiclesCache.map((v) => `<option value="${SVS.escapeHtml(v.vehicle_id)}">${SVS.escapeHtml(v.vehicle_id)} — ${SVS.escapeHtml(v.vehicle_name)} (${v.device_id || "No device"})</option>`).join("");
+    sel.innerHTML = vehiclesCache.map((v) => `<option value="${SVS.escapeHtml(v.vehicle_id)}">${SVS.escapeHtml(v.vehicle_id)} — ${SVS.escapeHtml(v.vehicle_name)} (${SVS.escapeHtml(v.device_id || "No device")})</option>`).join("");
   }
 
   async function loadDrivers() {
@@ -55,7 +55,9 @@ document.addEventListener("DOMContentLoaded", () => {
             <div class="btn-group">
               <button type="button" class="btn btn-sm btn-primary" data-enrol="${SVS.escapeHtml(d.driver_id)}">Enrol FP</button>
               <button type="button" class="btn btn-sm btn-outline" data-edit="${SVS.escapeHtml(d.driver_id)}">Edit</button>
-              <button type="button" class="btn btn-sm btn-danger" data-del="${SVS.escapeHtml(d.driver_id)}">Deactivate</button>
+              ${d.is_active
+                ? `<button type="button" class="btn btn-sm btn-danger" data-del="${SVS.escapeHtml(d.driver_id)}">Deactivate</button>`
+                : `<button type="button" class="btn btn-sm btn-outline" data-on="${SVS.escapeHtml(d.driver_id)}">Reactivate</button>`}
             </div>
           </td>
         </tr>`;
@@ -63,6 +65,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
     body.querySelectorAll("[data-edit]").forEach((btn) => btn.addEventListener("click", () => openEdit(btn.dataset.edit)));
     body.querySelectorAll("[data-enrol]").forEach((btn) => btn.addEventListener("click", () => openEnrol(btn.dataset.enrol)));
+    body.querySelectorAll("[data-on]").forEach((btn) => btn.addEventListener("click", async () => {
+      try {
+        await SVS.api(`/api/drivers/${encodeURIComponent(btn.dataset.on)}`, { method: "PUT", body: JSON.stringify({ is_active: true }) });
+        loadDrivers();
+      } catch (err) {
+        SVS.toast(err.message, "danger");
+      }
+    }));
     body.querySelectorAll("[data-del]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const id = btn.dataset.del;

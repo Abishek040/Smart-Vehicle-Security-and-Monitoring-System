@@ -7,6 +7,8 @@ from flask import current_app
 
 from backend.extensions import db
 from backend.models.accident_event import AccidentEvent
+from backend.models.notification import SystemSetting
+from backend.models.trip import Trip
 from backend.models.vehicle import Vehicle
 from backend.services.gps_service import get_latest_valid_location
 from backend.services.sms_service import send_accident_notification
@@ -27,8 +29,11 @@ def record_accident_event(
 
     Returns: (event, is_duplicate, notification_note)
     """
-    now = utc_now()
-    cooldown_sec = int(current_app.config.get("ACCIDENT_COOLDOWN_SECONDS", 60))
+    # Events buffered on the Pico report how long ago they happened.
+    age = min(max(safe_float(payload.get("age_seconds"), 0.0) or 0.0, 0.0), 86400.0)
+    now = utc_now() - timedelta(seconds=age)
+    row = db.session.get(SystemSetting, "accident_cooldown_seconds")
+    cooldown_sec = int(float(row.value)) if row else int(current_app.config.get("ACCIDENT_COOLDOWN_SECONDS", 60))
     event_type = str(payload.get("event_type", "SUSPECTED_IMPACT")).strip().upper()
     if event_type not in {"SUSPECTED_IMPACT", "MANUAL_SIMULATION"}:
         event_type = "SUSPECTED_IMPACT"
@@ -47,17 +52,22 @@ def record_accident_event(
         AccidentEvent.query.filter(
             AccidentEvent.vehicle_id == vehicle.vehicle_id,
             AccidentEvent.event_time >= window_start,
+            AccidentEvent.event_time <= now + timedelta(seconds=cooldown_sec),
             AccidentEvent.event_status != "CANCELLED",
         )
         .order_by(AccidentEvent.event_time.desc())
         .first()
     )
-    if recent_event and not payload.get("bypass_cooldown", False):
+    if recent_event:
         return recent_event, True, f"Cooldown active ({cooldown_sec}s); duplicate alert prevented."
 
-    active_trip = get_active_trip(vehicle.vehicle_id)
-    session_id = payload.get("session_id") or (active_trip.session_id if active_trip else None)
-    driver_id = payload.get("driver_id") or (active_trip.driver_id if active_trip else None)
+    # Trip and driver come from our own records, never from another vehicle.
+    sid = payload.get("session_id")
+    trip = db.session.get(Trip, str(sid)) if sid else None
+    if trip is None or trip.vehicle_id != vehicle.vehicle_id:
+        trip = get_active_trip(vehicle.vehicle_id)
+    session_id = trip.session_id if trip else None
+    driver_id = trip.driver_id if trip else None
 
     ax = safe_float(payload.get("accel_x"))
     ay = safe_float(payload.get("accel_y"))
@@ -128,6 +138,7 @@ def record_accident_event(
         notif = send_accident_notification(event)
         notif_note = f"Notification status: {notif.notification_status}"
 
+    current_app.extensions["cloud"].sync_event(event.to_dict())
     return event, False, notif_note
 
 
@@ -137,6 +148,9 @@ def update_event_confirmation(event: AccidentEvent, action: str, notes: str | No
     if notes:
         event.notes = notes.strip()
 
+    if event.confirmation_status == "CANCELLED":
+        return event
+
     if normalized == "CANCEL":
         event.confirmation_status = "CANCELLED"
         event.event_status = "CANCELLED"
@@ -144,6 +158,8 @@ def update_event_confirmation(event: AccidentEvent, action: str, notes: str | No
         return event
 
     if normalized == "CONFIRM":
+        if event.event_status == "NOTIFICATION_SENT":
+            return event
         event.confirmation_status = "CONFIRMED"
         event.event_status = "CONFIRMED"
         db.session.commit()

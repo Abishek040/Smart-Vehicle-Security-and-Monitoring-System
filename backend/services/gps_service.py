@@ -1,6 +1,7 @@
 """GPS ingestion and latest-location lookup service."""
 
 import uuid
+from flask import current_app
 from backend.extensions import db
 from backend.models.location import GpsLocation
 from backend.models.trip import Trip
@@ -46,6 +47,10 @@ def record_gps_location(
         else parse_iso_datetime(str(gps_timestamp)) if gps_timestamp else None
     )
 
+    trip = db.session.get(Trip, session_id) if session_id else None
+    if trip is None or trip.vehicle_id != vehicle_id:
+        session_id = None
+
     loc = GpsLocation(
         location_id=f"LOC-{uuid.uuid4().hex[:12].upper()}",
         vehicle_id=vehicle_id,
@@ -61,8 +66,7 @@ def record_gps_location(
     db.session.add(loc)
 
     if session_id:
-        trip = db.session.get(Trip, session_id)
-        if trip and trip.vehicle_id == vehicle_id:
+        if trip:
             if trip.start_lat is None or trip.start_lon is None:
                 trip.start_lat = lat_f
                 trip.start_lon = lon_f
@@ -70,6 +74,7 @@ def record_gps_location(
             trip.last_lon = lon_f
 
     db.session.commit()
+    current_app.extensions["cloud"].sync_location(loc.to_dict())
     return loc, None
 
 

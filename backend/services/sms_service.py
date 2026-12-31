@@ -7,6 +7,7 @@ acceptance. Keeps all secrets strictly in environment variables.
 import json
 import uuid
 import requests
+from backend.utils.validators import is_valid_phone
 from flask import current_app
 
 from backend.extensions import db
@@ -16,7 +17,7 @@ from backend.models.notification import Notification, SystemSetting
 
 def _get_setting(key: str, fallback: str) -> str:
     row = db.session.get(SystemSetting, key)
-    if row and row.value.strip():
+    if row and row.value.strip() and row.value.strip() != "+910000000000":
         return row.value.strip()
     return fallback
 
@@ -43,6 +44,14 @@ def format_accident_alert_message(event: AccidentEvent) -> str:
         f"{map_line}\n\n"
         "Please check the vehicle status."
     )
+
+
+def _post(url, **kwargs):
+    """POST with one retry, only when no connection was made (no double SMS)."""
+    try:
+        return requests.post(url, **kwargs)
+    except requests.ConnectTimeout:
+        return requests.post(url, **kwargs)
 
 
 def _send_via_mock(recipient: str, message: str) -> tuple[str, str]:
@@ -74,7 +83,7 @@ def _send_via_textbee(recipient: str, message: str) -> tuple[str, str]:
     headers = {"x-api-key": api_key, "Content-Type": "application/json"}
     payload = {"recipients": [recipient], "message": message}
     try:
-        resp = requests.post(url, headers=headers, json=payload, timeout=10)
+        resp = _post(url, headers=headers, json=payload, timeout=10)
         body_text = resp.text[:500]
         if 200 <= resp.status_code < 300:
             # Never claim delivered — provider only accepted the send request
@@ -103,14 +112,18 @@ def _send_via_fast2sms(recipient: str, message: str) -> tuple[str, str]:
         "numbers": number,
     }
     try:
-        resp = requests.post(
+        resp = _post(
             "https://www.fast2sms.com/dev/bulkV2",
             headers=headers,
             json=payload,
             timeout=10,
         )
         body_text = resp.text[:500]
-        if 200 <= resp.status_code < 300:
+        try:
+            rejected = resp.json().get("return") is False
+        except (ValueError, AttributeError):
+            rejected = False
+        if 200 <= resp.status_code < 300 and not rejected:
             return "REQUEST_ACCEPTED", json.dumps({"http_status": resp.status_code, "body": body_text})
         return "FAILED", json.dumps({"http_status": resp.status_code, "body": body_text})
     except requests.RequestException as exc:
@@ -130,7 +143,18 @@ def send_sms_message(
         provider_override or current_app.config.get("SMS_PROVIDER", "mock")
     ).strip().lower()
 
-    if provider == "textbee":
+    if not is_valid_phone(recipient) or recipient == "+910000000000":
+        if provider != "mock":
+            status, response_text = "FAILED", json.dumps({"error": "Owner phone number is missing or invalid."})
+            provider_to_call = None
+        else:
+            provider_to_call = provider
+    else:
+        provider_to_call = provider
+
+    if provider_to_call is None:
+        pass
+    elif provider == "textbee":
         status, response_text = _send_via_textbee(recipient, message)
     elif provider == "fast2sms":
         status, response_text = _send_via_fast2sms(recipient, message)

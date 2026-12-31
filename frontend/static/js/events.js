@@ -1,6 +1,10 @@
 /* Suspected impact / accident events map & confirmation workflow controller. */
 
 document.addEventListener("DOMContentLoaded", () => {
+  if (!window.L) {
+    document.getElementById("events-map").textContent = "Map library could not load. Check the internet connection and reload.";
+    return;
+  }
   const map = L.map("events-map").setView([13.0041, 80.2405], 12);
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
@@ -40,7 +44,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     body.innerHTML = eventsCache.map((e) => {
-      const canAct = e.confirmation_status === "PENDING_CONFIRMATION";
+      const canAct = e.confirmation_status === "PENDING_CONFIRMATION" || e.event_status === "NOTIFICATION_FAILED";
       const actions = canAct
         ? `<div class="btn-group">
              <button type="button" class="btn btn-sm btn-danger" data-confirm-evt="${SVS.escapeHtml(e.event_id)}">Confirm</button>
@@ -85,9 +89,13 @@ document.addEventListener("DOMContentLoaded", () => {
     body.querySelectorAll("[data-cancel-evt]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const id = btn.dataset.cancelEvt;
-        await SVS.api(`/api/events/${encodeURIComponent(id)}/cancel`, { method: "POST" });
-        SVS.toast(`Event ${id} cancelled.`, "info");
-        loadEvents();
+        try {
+          await SVS.api(`/api/events/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+          SVS.toast(`Event ${id} cancelled.`, "info");
+          loadEvents();
+        } catch (err) {
+          SVS.toast(err.message, "danger");
+        }
       });
     });
 

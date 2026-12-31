@@ -4,7 +4,6 @@ import uuid
 from flask import Blueprint, jsonify, request
 from backend.extensions import db
 from backend.models import (
-    Device,
     Driver,
     DriverVehicleAssignment,
     FingerprintMapping,
@@ -236,6 +235,15 @@ def enrol_fingerprint(driver_id: str):
                 409,
             )
 
+        # Free the slot from stale (failed/pending) mappings of other drivers.
+        for stale in FingerprintMapping.query.filter(
+            FingerprintMapping.vehicle_id == vehicle_id,
+            FingerprintMapping.fingerprint_id == manual_fp_id,
+            FingerprintMapping.driver_id != driver_id,
+        ).all():
+            stale.fingerprint_id = None
+        db.session.flush()
+
         mapping = FingerprintMapping.query.filter_by(
             driver_id=driver_id, vehicle_id=vehicle_id
         ).first()
@@ -281,13 +289,17 @@ def enrol_fingerprint(driver_id: str):
         for m in FingerprintMapping.query.filter_by(vehicle_id=vehicle_id).all()
         if m.fingerprint_id is not None
     }
-    suggested_slot = manual_fp_id if (manual_fp_id is not None and manual_fp_id not in used_slots) else next(
-        (s for s in range(1, 200) if s not in used_slots), 1
-    )
-
     mapping = FingerprintMapping.query.filter_by(
         driver_id=driver_id, vehicle_id=vehicle_id
     ).first()
+    if mapping is not None and mapping.fingerprint_id is not None:
+        suggested_slot = mapping.fingerprint_id  # overwrite the driver's own slot
+    elif manual_fp_id is not None and 0 <= manual_fp_id <= 999 and manual_fp_id not in used_slots:
+        suggested_slot = manual_fp_id
+    else:
+        suggested_slot = next((n for n in range(1, 200) if n not in used_slots), None)
+    if suggested_slot is None:
+        return jsonify({"ok": False, "error": "No free fingerprint slot on this vehicle."}), 409
     if mapping is None:
         mapping = FingerprintMapping(
             mapping_id=f"FPM-{uuid.uuid4().hex[:10].upper()}",

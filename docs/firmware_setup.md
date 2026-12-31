@@ -30,3 +30,6 @@ Run `mpremote repl` (or click Run in Thonny) and confirm startup logs show:
 - `[INFO] [GPS] NEO-M8N listening on UART1 (9600 bps).`
 - `[INFO] [MPU6500] Verified WHO_AM_I = 0x70 at I2C addr 0x68.`
 - `[INFO] [WIFI] Connected! IP=...`
+
+## 5. Let the Pico reach your laptop
+Set `FLASK_HOST=0.0.0.0` in `.env`, allow TCP 5000 through the laptop firewall (trusted network only), and use the laptop's LAN IP in `API_BASE_URL`. Rotate any demo device token first.

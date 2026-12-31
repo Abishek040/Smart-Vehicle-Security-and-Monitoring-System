@@ -61,8 +61,8 @@ class TripManager:
         payload = {
             "vehicle_id": self.vehicle_id,
             "session_id": self.session_id,
-            **gps_payload,
         }
-        ok, _ = self.api_client.post("/api/device/gps", payload, retry=False)
-        if not ok:
-            self.storage.append("/api/device/gps", payload)
+        payload.update(gps_payload)  # MicroPython has no {**dict} syntax
+        # Periodic positions are not buffered: replayed old fixes would look
+        # current and could push accident events out of the small buffer.
+        self.api_client.post("/api/device/gps", payload, retry=False)

@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Backend-Flask%20REST%20API-0f172a?style=flat-square" alt="Flask" />
   <img src="https://img.shields.io/badge/IMU-MPU6500%20(0x70)-6b21a8?style=flat-square" alt="MPU6500" />
   <img src="https://img.shields.io/badge/Maps-Leaflet%20%2B%20OSM-16a34a?style=flat-square" alt="Leaflet" />
-  <img src="https://img.shields.io/badge/Tests-21%2F21%20Passed-16a34a?style=flat-square" alt="Tests Passed" />
+  <img src="https://img.shields.io/badge/Tests-37%2F37%20Passed-16a34a?style=flat-square" alt="Tests Passed" />
   <img src="https://img.shields.io/badge/License-MIT-2563eb?style=flat-square" alt="MIT License" />
 </p>
 
@@ -22,7 +22,7 @@
 > - Driving licence validation checks **owner-managed stored records** inside the project database, **not** an official government driving licence registry.
 > - Biometric fingerprint templates stay strictly inside the **R307 sensor module**. Only numeric template slot IDs are transmitted to the backend.
 > - IMU threshold triggers are reported as **SUSPECTED IMPACT** events (never as confirmed real-world accidents).
-> - Automated tests (`21/21`) and dashboard screenshots below run against **local simulation/demo data**; physical hardware bring-up on connected boards is pending.
+> - Automated tests (`37/37`) and dashboard screenshots below run against **local simulation/demo data**; physical hardware bring-up on connected boards is pending.
 
 ---
 
@@ -154,9 +154,9 @@ smart-vehicle-system/
 ├── firmware/      # Modular MicroPython firmware for Raspberry Pi Pico 2 W (17 modules)
 ├── cloud/         # Optional Firebase Realtime Database adapter, rules & deployment guide
 ├── simulation/    # Virtual Pico 2 W CLI simulator, GPS stream, MPU6500 events & demo seeder
-├── tests/         # 21 automated pytest tests across 7 modules
+├── tests/         # 37 automated pytest tests across 9 modules
 ├── scripts/       # Environment setup, DB init, owner account creation & dev server runner
-└── docs/          # 13 engineering guides + architecture/wiring SVGs & live screenshots
+└── docs/          # 16 engineering guides + audit/bug-fix reports + SVGs & live screenshots
 ```
 
 ---
@@ -178,6 +178,9 @@ smart-vehicle-system/
 | [docs/sms_setup.md](docs/sms_setup.md) | Textbee, Fast2SMS, and mock SMS setup |
 | [docs/testing_procedure.md](docs/testing_procedure.md) | Sensor-by-sensor & integration test checklist |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Common hardware, I2C, UART, Wi-Fi & API issues |
+| [docs/BUG_FIX_REPORT.md](docs/BUG_FIX_REPORT.md) | Summary of audit bug fixes and test coverage |
+| [docs/PROJECT_AUDIT_REPORT.md](docs/PROJECT_AUDIT_REPORT.md) | Full audit findings across backend, firmware, and frontend |
+| [docs/FINAL_PROJECT_STATUS.md](docs/FINAL_PROJECT_STATUS.md) | Current verification status and pending hardware/cloud items |
 
 ---
 

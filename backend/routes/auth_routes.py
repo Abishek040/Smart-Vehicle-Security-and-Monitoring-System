@@ -49,7 +49,7 @@ def login_page():
         db.session.commit()
 
         next_url = request.args.get("next") or ""
-        if not next_url.startswith("/") or next_url.startswith("//"):
+        if not next_url.startswith("/") or next_url.startswith("//") or "\\" in next_url:
             next_url = url_for("dashboard.overview_page")
         return redirect(next_url)
 

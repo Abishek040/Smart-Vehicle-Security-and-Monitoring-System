@@ -116,7 +116,7 @@ def is_licence_category_allowed(
         )
     if vtype in {"CAR", "LMV", "FOUR_WHEELER"}:
         return bool(tokens & {"LMV", "B", "CAR", "HMV"})
-    return bool(tokens)
+    return False  # unknown vehicle type: fail closed
 
 
 def safe_float(value, default: float | None = None) -> float | None:

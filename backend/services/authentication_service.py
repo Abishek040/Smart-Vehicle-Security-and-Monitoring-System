@@ -92,7 +92,6 @@ def authenticate_fingerprint(
                 "DRIVER_NOT_PERMITTED",
                 "Driver fingerprint is not enrolled for this vehicle.",
                 False,
-                driver_id=other_mapping.driver_id,
             )
             return {
                 "authorised": False,

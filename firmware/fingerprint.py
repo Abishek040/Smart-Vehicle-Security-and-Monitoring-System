@@ -107,6 +107,9 @@ class R307Fingerprint:
                             if len(buf) >= total:
                                 pid = buf[idx + 6]
                                 data = bytes(buf[idx + 9:total - 2])
+                                checksum = sum(buf[idx + 6:total - 2]) & 0xFFFF
+                                if checksum != struct.unpack(">H", buf[total - 2:total])[0]:
+                                    return None, b""  # corrupted reply: fail closed
                                 if pid == PID_ACK and len(data) >= 1:
                                     return data[0], data[1:]
             time.sleep_ms(10)
@@ -192,6 +195,16 @@ class R307Fingerprint:
         _notify("ENROL SLOT #{}".format(slot_id), "PLACE FINGER 1/2")
         if not _wait_capture(1):
             return False, "First finger capture timed out"
+
+        # Refuse a finger that is already stored in a different slot.
+        self._send_command(bytes([CMD_SEARCH, 0x01]) + struct.pack(">HH", 0x0000, 0x03E8))
+        code, data = self._read_ack(timeout_ms=900)
+        if code == ACK_OK and len(data) >= 4:
+            found = struct.unpack(">H", data[:2])[0]
+            if found != int(slot_id):
+                return False, "Finger already enrolled in slot #{}".format(found)
+        elif code != ACK_NOT_FOUND:
+            return False, "Could not check for duplicate finger"
 
         _notify("REMOVE FINGER", "PLEASE WAIT...")
         time.sleep_ms(1500)

@@ -109,8 +109,13 @@ class MPU6500:
             sgz += gz / GYRO_SENS_500DPS
             time.sleep_ms(10)
 
-        # Keep +1.0 g gravity on Z axis after calibration
-        self.accel_offset = (sax / samples, say / samples, (saz / samples) - 1.0)
+        # Remove only the error in gravity's size, along whatever way it points,
+        # so calibration works however the module is mounted.
+        mean = (sax / samples, say / samples, saz / samples)
+        size = math.sqrt(sum(v * v for v in mean))
+        if size < 0.5:
+            return False
+        self.accel_offset = tuple(v - v / size for v in mean)
         self.gyro_offset = (sgx / samples, sgy / samples, sgz / samples)
         logger.info("MPU6500", "Calibration complete.")
         return True

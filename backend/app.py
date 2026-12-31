@@ -1,10 +1,12 @@
 """Flask application factory and entry point."""
 
 import os
+import secrets
 from pathlib import Path
 from flask import Flask, jsonify, request, session
 
 from backend.config import Config
+from cloud.cloud_service import FirebaseCloudService
 from backend.database.init_db import init_database
 from backend.extensions import db, limiter
 from backend.routes.auth_routes import auth_bp
@@ -28,8 +30,18 @@ def create_app(config_class=Config) -> Flask:
         static_folder=str(PROJECT_ROOT / "frontend" / "static"),
     )
     app.config.from_object(config_class)
+    weak = {"", "dev-only-insecure-key-change-in-env", "change-this-to-a-long-random-secret-key"}
+    if app.config.get("SECRET_KEY") in weak:
+        app.config["SECRET_KEY"] = secrets.token_hex(32)
+        app.logger.warning("SECRET_KEY not set; using a temporary key (logins reset on restart).")
 
     db.init_app(app)
+    app.extensions["cloud"] = FirebaseCloudService(
+        enabled=app.config.get("FIREBASE_ENABLED", False),
+        database_url=app.config.get("FIREBASE_DATABASE_URL", ""),
+        service_account_path=str(PROJECT_ROOT / app.config.get("FIREBASE_SERVICE_ACCOUNT_PATH", "")),
+        root_path=app.config.get("FIREBASE_ROOT_PATH", ""),
+    )
     limiter.init_app(app)
 
     # Register blueprints

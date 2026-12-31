@@ -30,7 +30,7 @@ def get_vehicle_location(vehicle_id: str):
     max_age = int(current_app.config.get("GPS_MAX_AGE_SECONDS", 120))
     latest = get_latest_valid_location(vehicle_id, max_age_seconds=max_age)
 
-    limit = min(int(request.args.get("limit", 40)), 200)
+    limit = max(1, min(request.args.get("limit", 40, type=int), 200))
     history = [
         loc.to_dict()
         for loc in GpsLocation.query.filter_by(vehicle_id=vehicle_id, gps_fix=True)

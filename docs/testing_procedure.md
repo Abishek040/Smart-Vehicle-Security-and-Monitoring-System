@@ -1,16 +1,17 @@
 # Testing Procedure
 
 ## 1. Automated Software Test Suite (`pytest`)
+Also compile the firmware: `pip install mpy-cross`, then `python -m mpy_cross firmware/main.py` for each file.
 Run:
 ```bash
 pytest -v
 ```
-Verifies all 14 core scenarios: registered driver auth, unknown rejection, valid/expired/mismatched licence, unassigned driver, trip creation & completion, GPS `(0,0)` rejection, suspected impact logging, duplicate/cooldown suppression, offline heartbeat timeout, SMS failure handling, and multi-vehicle data isolation.
+Runs 37 tests. The original ones cover: registered driver auth, unknown rejection, valid/expired/mismatched licence, unassigned driver, trip creation & completion, GPS `(0,0)` rejection, suspected impact logging, duplicate/cooldown suppression, offline heartbeat timeout, SMS failure handling, and multi-vehicle data isolation.
 
 ## 2. Pre-Hardware Simulation Testing
 1. Start backend: `python scripts/run_development.py`
 2. Run valid rider + GPS + impact: `python simulation/simulated_vehicle.py --fingerprint-id 1 --steps 4 --impact`
-3. Run expired licence test: `python simulation/simulated_vehicle.py --fingerprint-id 3`
+3. Run expired licence test: `python simulation/simulated_vehicle.py --fingerprint-id 3` (demo slot 3 is expired)
 4. Run unknown fingerprint test: `python simulation/simulated_vehicle.py --fingerprint-id 99`
 5. Run GPS unavailable test: `python simulation/simulated_vehicle.py --fingerprint-id 1 --gps-offline --steps 2`
 

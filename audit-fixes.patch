@@ -1,0 +1,1318 @@
+diff --git a/backend/app.py b/backend/app.py
+index 1f0e312..4ec18f2 100644
+--- a/backend/app.py
++++ b/backend/app.py
+@@ -1,10 +1,12 @@
+ """Flask application factory and entry point."""
+ 
+ import os
++import secrets
+ from pathlib import Path
+ from flask import Flask, jsonify, request, session
+ 
+ from backend.config import Config
++from cloud.cloud_service import FirebaseCloudService
+ from backend.database.init_db import init_database
+ from backend.extensions import db, limiter
+ from backend.routes.auth_routes import auth_bp
+@@ -28,8 +30,18 @@ def create_app(config_class=Config) -> Flask:
+         static_folder=str(PROJECT_ROOT / "frontend" / "static"),
+     )
+     app.config.from_object(config_class)
++    weak = {"", "dev-only-insecure-key-change-in-env", "change-this-to-a-long-random-secret-key"}
++    if app.config.get("SECRET_KEY") in weak:
++        app.config["SECRET_KEY"] = secrets.token_hex(32)
++        app.logger.warning("SECRET_KEY not set; using a temporary key (logins reset on restart).")
+ 
+     db.init_app(app)
++    app.extensions["cloud"] = FirebaseCloudService(
++        enabled=app.config.get("FIREBASE_ENABLED", False),
++        database_url=app.config.get("FIREBASE_DATABASE_URL", ""),
++        service_account_path=str(PROJECT_ROOT / app.config.get("FIREBASE_SERVICE_ACCOUNT_PATH", "")),
++        root_path=app.config.get("FIREBASE_ROOT_PATH", ""),
++    )
+     limiter.init_app(app)
+ 
+     # Register blueprints
+diff --git a/backend/routes/auth_routes.py b/backend/routes/auth_routes.py
+index dda3bc1..885a639 100644
+--- a/backend/routes/auth_routes.py
++++ b/backend/routes/auth_routes.py
+@@ -49,7 +49,7 @@ def login_page():
+         db.session.commit()
+ 
+         next_url = request.args.get("next") or ""
+-        if not next_url.startswith("/") or next_url.startswith("//"):
++        if not next_url.startswith("/") or next_url.startswith("//") or "\\" in next_url:
+             next_url = url_for("dashboard.overview_page")
+         return redirect(next_url)
+ 
+diff --git a/backend/routes/dashboard_routes.py b/backend/routes/dashboard_routes.py
+index 06f4cd1..d8b35e5 100644
+--- a/backend/routes/dashboard_routes.py
++++ b/backend/routes/dashboard_routes.py
+@@ -19,6 +19,9 @@ from backend.utils.security import login_required_api, login_required_page
+ dashboard_bp = Blueprint("dashboard", __name__)
+ 
+ 
++from backend.utils.validators import is_valid_phone, safe_float
++
++
+ def _heartbeat_timeout() -> int:
+     row = db.session.get(SystemSetting, "heartbeat_timeout_seconds")
+     if row:
+@@ -275,6 +278,22 @@ def api_update_settings():
+         "accident_cooldown_seconds",
+         "event_confirmation_window_seconds",
+     }
++    limits = {
++        "heartbeat_timeout_seconds": (20, 600),
++        "gps_reporting_interval_seconds": (2, 300),
++        "impact_accel_threshold_g": (1.5, 7.5),
++        "impact_gyro_threshold_dps": (50, 490),
++        "accident_cooldown_seconds": (5, 3600),
++        "event_confirmation_window_seconds": (5, 120),
++    }
++    for key, value in data.items():  # validate everything before saving anything
++        if key in limits:
++            low, high = limits[key]
++            number = safe_float(value)
++            if number is None or not low <= number <= high:
++                return jsonify({"ok": False, "error": f"{key} must be between {low} and {high}."}), 400
++        if key == "owner_phone_number" and not is_valid_phone(str(value).strip()):
++            return jsonify({"ok": False, "error": "Invalid owner phone number."}), 400
+     updated = []
+     for key, value in data.items():
+         if key not in allowed_keys:
+diff --git a/backend/routes/device_routes.py b/backend/routes/device_routes.py
+index fa79382..f94bea2 100644
+--- a/backend/routes/device_routes.py
++++ b/backend/routes/device_routes.py
+@@ -9,6 +9,7 @@ from backend.models import (
+     FingerprintMapping,
+     SensorTelemetry,
+     SystemSetting,
++    Trip,
+     Vehicle,
+ )
+ from backend.services.accident_service import record_accident_event, update_event_confirmation
+@@ -39,6 +40,24 @@ def _heartbeat_timeout() -> int:
+     return int(current_app.config.get("HEARTBEAT_TIMEOUT_SECONDS", 45))
+ 
+ 
++def _device_config() -> dict:
++    """Detection settings edited on the dashboard, delivered to the Pico."""
++    keys = (
++        "impact_accel_threshold_g",
++        "impact_gyro_threshold_dps",
++        "event_confirmation_window_seconds",
++        "accident_cooldown_seconds",
++        "gps_reporting_interval_seconds",
++    )
++    out = {}
++    for key in keys:
++        row = db.session.get(SystemSetting, key)
++        value = safe_float(row.value) if row else None
++        if value is not None:
++            out[key] = value
++    return out
++
++
+ # ---------------- Owner Device Management APIs ----------------
+ 
+ 
+@@ -171,6 +190,7 @@ def device_heartbeat():
+             "status": "ONLINE",
+             "lock_status": vehicle.lock_status if vehicle else "LOCKED",
+             "trip_status": vehicle.trip_status if vehicle else "INACTIVE",
++            "config": _device_config(),
+             "pending_commands_count": DeviceCommand.query.filter_by(
+                 device_id=device.device_id, command_status="PENDING"
+             ).count(),
+@@ -300,9 +320,14 @@ def device_sensor_data():
+     if gyro_mag is None:
+         gyro_mag = math.sqrt(gx * gx + gy * gy + gz * gz)
+ 
++    sid = data.get("session_id")
++    trip = db.session.get(Trip, str(sid)) if sid else None
++    if trip is None or trip.vehicle_id != vehicle.vehicle_id:
++        sid = None
++
+     row = SensorTelemetry(
+         vehicle_id=vehicle.vehicle_id,
+-        session_id=data.get("session_id"),
++        session_id=sid,
+         accel_x=ax,
+         accel_y=ay,
+         accel_z=az,
+@@ -376,7 +401,9 @@ def device_command_ack():
+ 
+     data = request.get_json(silent=True) or {}
+     command_id = str(data.get("command_id", "")).strip()
+-    status = str(data.get("status", "COMPLETED")).strip().upper()
++    status = str(data.get("status", "")).strip().upper()
++    if status not in {"COMPLETED", "FAILED"}:
++        return jsonify({"ok": False, "error": "status must be COMPLETED or FAILED."}), 400
+     result_message = str(data.get("result_message", "")).strip()
+     result_payload = data.get("result") if isinstance(data.get("result"), dict) else {}
+ 
+@@ -384,20 +411,27 @@ def device_command_ack():
+     if not cmd or cmd.device_id != device.device_id:
+         return jsonify({"ok": False, "error": "Command not found for this device."}), 404
+ 
++    if cmd.command_status not in {"PENDING", "SENT"}:
++        return jsonify({"ok": True, "command": cmd.to_dict()})  # already acknowledged
++
+     acknowledge_command(cmd, status=status, result_message=result_message)
+ 
+     # Update FingerprintMapping automatically after remote R307 enrolment finishes
+     if cmd.command_type == "ENROL_FINGERPRINT":
+         mapping_id = cmd.payload.get("mapping_id")
+         mapping = db.session.get(FingerprintMapping, mapping_id) if mapping_id else None
+-        if mapping:
+-            if status == "COMPLETED":
+-                assigned_slot = safe_int(result_payload.get("fingerprint_id"))
+-                if assigned_slot is not None:
+-                    mapping.fingerprint_id = assigned_slot
+-                mapping.enrolment_status = "ENROLLED"
+-            else:
+-                mapping.enrolment_status = "FAILED"
++        slot = safe_int(cmd.payload.get("suggested_slot_id"))
++        if mapping and mapping.fingerprint_id == slot:
++            # ENROLLED only when the sensor reports the slot we asked for.
++            proven = status == "COMPLETED" and safe_int(result_payload.get("fingerprint_id")) == slot
++            mapping.enrolment_status = "ENROLLED" if proven else "FAILED"
+             db.session.commit()
++    elif cmd.command_type == "DELETE_FINGERPRINT" and status == "COMPLETED":
++        for m in FingerprintMapping.query.filter_by(
++            vehicle_id=device.vehicle_id,
++            fingerprint_id=safe_int(cmd.payload.get("fingerprint_id")),
++        ).all():
++            m.enrolment_status = "REVOKED"
++        db.session.commit()
+ 
+     return jsonify({"ok": True, "command": cmd.to_dict()})
+diff --git a/backend/routes/driver_routes.py b/backend/routes/driver_routes.py
+index b76ff67..06d56f8 100644
+--- a/backend/routes/driver_routes.py
++++ b/backend/routes/driver_routes.py
+@@ -4,7 +4,6 @@ import uuid
+ from flask import Blueprint, jsonify, request
+ from backend.extensions import db
+ from backend.models import (
+-    Device,
+     Driver,
+     DriverVehicleAssignment,
+     FingerprintMapping,
+@@ -236,6 +235,15 @@ def enrol_fingerprint(driver_id: str):
+                 409,
+             )
+ 
++        # Free the slot from stale (failed/pending) mappings of other drivers.
++        for stale in FingerprintMapping.query.filter(
++            FingerprintMapping.vehicle_id == vehicle_id,
++            FingerprintMapping.fingerprint_id == manual_fp_id,
++            FingerprintMapping.driver_id != driver_id,
++        ).all():
++            stale.fingerprint_id = None
++        db.session.flush()
++
+         mapping = FingerprintMapping.query.filter_by(
+             driver_id=driver_id, vehicle_id=vehicle_id
+         ).first()
+@@ -281,13 +289,17 @@ def enrol_fingerprint(driver_id: str):
+         for m in FingerprintMapping.query.filter_by(vehicle_id=vehicle_id).all()
+         if m.fingerprint_id is not None
+     }
+-    suggested_slot = manual_fp_id if (manual_fp_id is not None and manual_fp_id not in used_slots) else next(
+-        (s for s in range(1, 200) if s not in used_slots), 1
+-    )
+-
+     mapping = FingerprintMapping.query.filter_by(
+         driver_id=driver_id, vehicle_id=vehicle_id
+     ).first()
++    if mapping is not None and mapping.fingerprint_id is not None:
++        suggested_slot = mapping.fingerprint_id  # overwrite the driver's own slot
++    elif manual_fp_id is not None and 0 <= manual_fp_id <= 999 and manual_fp_id not in used_slots:
++        suggested_slot = manual_fp_id
++    else:
++        suggested_slot = next((n for n in range(1, 200) if n not in used_slots), None)
++    if suggested_slot is None:
++        return jsonify({"ok": False, "error": "No free fingerprint slot on this vehicle."}), 409
+     if mapping is None:
+         mapping = FingerprintMapping(
+             mapping_id=f"FPM-{uuid.uuid4().hex[:10].upper()}",
+diff --git a/backend/routes/location_routes.py b/backend/routes/location_routes.py
+index a401a77..35ecb3e 100644
+--- a/backend/routes/location_routes.py
++++ b/backend/routes/location_routes.py
+@@ -30,7 +30,7 @@ def get_vehicle_location(vehicle_id: str):
+     max_age = int(current_app.config.get("GPS_MAX_AGE_SECONDS", 120))
+     latest = get_latest_valid_location(vehicle_id, max_age_seconds=max_age)
+ 
+-    limit = min(int(request.args.get("limit", 40)), 200)
++    limit = max(1, min(request.args.get("limit", 40, type=int), 200))
+     history = [
+         loc.to_dict()
+         for loc in GpsLocation.query.filter_by(vehicle_id=vehicle_id, gps_fix=True)
+diff --git a/backend/routes/vehicle_routes.py b/backend/routes/vehicle_routes.py
+index 78ef551..2dc95fb 100644
+--- a/backend/routes/vehicle_routes.py
++++ b/backend/routes/vehicle_routes.py
+@@ -15,7 +15,7 @@ from backend.models import (
+ )
+ from backend.services.device_service import register_or_get_device
+ from backend.services.gps_service import get_latest_valid_location
+-from backend.services.trip_service import get_active_trip
++from backend.services.trip_service import complete_trip, get_active_trip
+ from backend.utils.security import login_required_api
+ from backend.utils.validators import is_valid_id
+ 
+@@ -95,6 +95,13 @@ def create_vehicle():
+     if active_status not in {"ACTIVE", "INACTIVE"}:
+         active_status = "ACTIVE"
+ 
++    if device_id:
++        if not is_valid_id(device_id):
++            return jsonify({"ok": False, "error": "Invalid device_id format."}), 400
++        taken = db.session.get(Device, device_id)
++        if taken and taken.vehicle_id:
++            return jsonify({"ok": False, "error": f"Device '{device_id}' is already assigned to {taken.vehicle_id}."}), 409
++
+     vehicle = Vehicle(
+         vehicle_id=vehicle_id,
+         vehicle_name=vehicle_name,
+@@ -231,9 +238,12 @@ def update_vehicle(vehicle_id: str):
+     issued_token = None
+     if "device_id" in data:
+         new_dev_id = str(data.get("device_id") or "").strip().upper()
++        if new_dev_id and not is_valid_id(new_dev_id):
++            return jsonify({"ok": False, "error": "Invalid device_id format."}), 400
++        if vehicle.device and vehicle.device.device_id != new_dev_id:
++            vehicle.device.vehicle_id = None
++            db.session.flush()  # release the unique pairing first
+         if new_dev_id:
+-            if vehicle.device and vehicle.device.device_id != new_dev_id:
+-                vehicle.device.vehicle_id = None
+             dev = db.session.get(Device, new_dev_id)
+             if dev:
+                 if dev.vehicle_id and dev.vehicle_id != vehicle_id:
+@@ -270,7 +280,14 @@ def delete_vehicle(vehicle_id: str):
+         return jsonify({"ok": False, "error": "Vehicle not found."}), 404
+ 
+     hard = request.args.get("hard", "0") == "1"
++    active = get_active_trip(vehicle_id)
++    if active:
++        complete_trip(vehicle=vehicle, session_id=active.session_id)
++
+     if hard:
++        history = (Trip, AccidentEvent, GpsLocation)
++        if any(m.query.filter_by(vehicle_id=vehicle_id).first() for m in history):
++            return jsonify({"ok": False, "error": "Vehicle has history; deactivate it instead."}), 409
+         if vehicle.device:
+             vehicle.device.vehicle_id = None
+         db.session.delete(vehicle)
+diff --git a/backend/services/accident_service.py b/backend/services/accident_service.py
+index 4841417..90346ee 100644
+--- a/backend/services/accident_service.py
++++ b/backend/services/accident_service.py
+@@ -7,6 +7,8 @@ from flask import current_app
+ 
+ from backend.extensions import db
+ from backend.models.accident_event import AccidentEvent
++from backend.models.notification import SystemSetting
++from backend.models.trip import Trip
+ from backend.models.vehicle import Vehicle
+ from backend.services.gps_service import get_latest_valid_location
+ from backend.services.sms_service import send_accident_notification
+@@ -27,8 +29,11 @@ def record_accident_event(
+ 
+     Returns: (event, is_duplicate, notification_note)
+     """
+-    now = utc_now()
+-    cooldown_sec = int(current_app.config.get("ACCIDENT_COOLDOWN_SECONDS", 60))
++    # Events buffered on the Pico report how long ago they happened.
++    age = min(max(safe_float(payload.get("age_seconds"), 0.0) or 0.0, 0.0), 86400.0)
++    now = utc_now() - timedelta(seconds=age)
++    row = db.session.get(SystemSetting, "accident_cooldown_seconds")
++    cooldown_sec = int(float(row.value)) if row else int(current_app.config.get("ACCIDENT_COOLDOWN_SECONDS", 60))
+     event_type = str(payload.get("event_type", "SUSPECTED_IMPACT")).strip().upper()
+     if event_type not in {"SUSPECTED_IMPACT", "MANUAL_SIMULATION"}:
+         event_type = "SUSPECTED_IMPACT"
+@@ -47,17 +52,22 @@ def record_accident_event(
+         AccidentEvent.query.filter(
+             AccidentEvent.vehicle_id == vehicle.vehicle_id,
+             AccidentEvent.event_time >= window_start,
++            AccidentEvent.event_time <= now + timedelta(seconds=cooldown_sec),
+             AccidentEvent.event_status != "CANCELLED",
+         )
+         .order_by(AccidentEvent.event_time.desc())
+         .first()
+     )
+-    if recent_event and not payload.get("bypass_cooldown", False):
++    if recent_event:
+         return recent_event, True, f"Cooldown active ({cooldown_sec}s); duplicate alert prevented."
+ 
+-    active_trip = get_active_trip(vehicle.vehicle_id)
+-    session_id = payload.get("session_id") or (active_trip.session_id if active_trip else None)
+-    driver_id = payload.get("driver_id") or (active_trip.driver_id if active_trip else None)
++    # Trip and driver come from our own records, never from another vehicle.
++    sid = payload.get("session_id")
++    trip = db.session.get(Trip, str(sid)) if sid else None
++    if trip is None or trip.vehicle_id != vehicle.vehicle_id:
++        trip = get_active_trip(vehicle.vehicle_id)
++    session_id = trip.session_id if trip else None
++    driver_id = trip.driver_id if trip else None
+ 
+     ax = safe_float(payload.get("accel_x"))
+     ay = safe_float(payload.get("accel_y"))
+@@ -128,6 +138,7 @@ def record_accident_event(
+         notif = send_accident_notification(event)
+         notif_note = f"Notification status: {notif.notification_status}"
+ 
++    current_app.extensions["cloud"].sync_event(event.to_dict())
+     return event, False, notif_note
+ 
+ 
+@@ -137,6 +148,9 @@ def update_event_confirmation(event: AccidentEvent, action: str, notes: str | No
+     if notes:
+         event.notes = notes.strip()
+ 
++    if event.confirmation_status == "CANCELLED":
++        return event
++
+     if normalized == "CANCEL":
+         event.confirmation_status = "CANCELLED"
+         event.event_status = "CANCELLED"
+@@ -144,6 +158,8 @@ def update_event_confirmation(event: AccidentEvent, action: str, notes: str | No
+         return event
+ 
+     if normalized == "CONFIRM":
++        if event.event_status == "NOTIFICATION_SENT":
++            return event
+         event.confirmation_status = "CONFIRMED"
+         event.event_status = "CONFIRMED"
+         db.session.commit()
+diff --git a/backend/services/authentication_service.py b/backend/services/authentication_service.py
+index 4cce874..e8579b7 100644
+--- a/backend/services/authentication_service.py
++++ b/backend/services/authentication_service.py
+@@ -92,7 +92,6 @@ def authenticate_fingerprint(
+                 "DRIVER_NOT_PERMITTED",
+                 "Driver fingerprint is not enrolled for this vehicle.",
+                 False,
+-                driver_id=other_mapping.driver_id,
+             )
+             return {
+                 "authorised": False,
+diff --git a/backend/services/gps_service.py b/backend/services/gps_service.py
+index d420c99..3a80b14 100644
+--- a/backend/services/gps_service.py
++++ b/backend/services/gps_service.py
+@@ -1,6 +1,7 @@
+ """GPS ingestion and latest-location lookup service."""
+ 
+ import uuid
++from flask import current_app
+ from backend.extensions import db
+ from backend.models.location import GpsLocation
+ from backend.models.trip import Trip
+@@ -46,6 +47,10 @@ def record_gps_location(
+         else parse_iso_datetime(str(gps_timestamp)) if gps_timestamp else None
+     )
+ 
++    trip = db.session.get(Trip, session_id) if session_id else None
++    if trip is None or trip.vehicle_id != vehicle_id:
++        session_id = None
++
+     loc = GpsLocation(
+         location_id=f"LOC-{uuid.uuid4().hex[:12].upper()}",
+         vehicle_id=vehicle_id,
+@@ -61,8 +66,7 @@ def record_gps_location(
+     db.session.add(loc)
+ 
+     if session_id:
+-        trip = db.session.get(Trip, session_id)
+-        if trip and trip.vehicle_id == vehicle_id:
++        if trip:
+             if trip.start_lat is None or trip.start_lon is None:
+                 trip.start_lat = lat_f
+                 trip.start_lon = lon_f
+@@ -70,6 +74,7 @@ def record_gps_location(
+             trip.last_lon = lon_f
+ 
+     db.session.commit()
++    current_app.extensions["cloud"].sync_location(loc.to_dict())
+     return loc, None
+ 
+ 
+diff --git a/backend/services/sms_service.py b/backend/services/sms_service.py
+index 09a6249..b46123c 100644
+--- a/backend/services/sms_service.py
++++ b/backend/services/sms_service.py
+@@ -7,6 +7,7 @@ acceptance. Keeps all secrets strictly in environment variables.
+ import json
+ import uuid
+ import requests
++from backend.utils.validators import is_valid_phone
+ from flask import current_app
+ 
+ from backend.extensions import db
+@@ -16,7 +17,7 @@ from backend.models.notification import Notification, SystemSetting
+ 
+ def _get_setting(key: str, fallback: str) -> str:
+     row = db.session.get(SystemSetting, key)
+-    if row and row.value.strip():
++    if row and row.value.strip() and row.value.strip() != "+910000000000":
+         return row.value.strip()
+     return fallback
+ 
+@@ -45,6 +46,14 @@ def format_accident_alert_message(event: AccidentEvent) -> str:
+     )
+ 
+ 
++def _post(url, **kwargs):
++    """POST with one retry, only when no connection was made (no double SMS)."""
++    try:
++        return requests.post(url, **kwargs)
++    except requests.ConnectTimeout:
++        return requests.post(url, **kwargs)
++
++
+ def _send_via_mock(recipient: str, message: str) -> tuple[str, str]:
+     return (
+         "MOCK_SENT",
+@@ -74,7 +83,7 @@ def _send_via_textbee(recipient: str, message: str) -> tuple[str, str]:
+     headers = {"x-api-key": api_key, "Content-Type": "application/json"}
+     payload = {"recipients": [recipient], "message": message}
+     try:
+-        resp = requests.post(url, headers=headers, json=payload, timeout=10)
++        resp = _post(url, headers=headers, json=payload, timeout=10)
+         body_text = resp.text[:500]
+         if 200 <= resp.status_code < 300:
+             # Never claim delivered — provider only accepted the send request
+@@ -103,14 +112,18 @@ def _send_via_fast2sms(recipient: str, message: str) -> tuple[str, str]:
+         "numbers": number,
+     }
+     try:
+-        resp = requests.post(
++        resp = _post(
+             "https://www.fast2sms.com/dev/bulkV2",
+             headers=headers,
+             json=payload,
+             timeout=10,
+         )
+         body_text = resp.text[:500]
+-        if 200 <= resp.status_code < 300:
++        try:
++            rejected = resp.json().get("return") is False
++        except (ValueError, AttributeError):
++            rejected = False
++        if 200 <= resp.status_code < 300 and not rejected:
+             return "REQUEST_ACCEPTED", json.dumps({"http_status": resp.status_code, "body": body_text})
+         return "FAILED", json.dumps({"http_status": resp.status_code, "body": body_text})
+     except requests.RequestException as exc:
+@@ -130,7 +143,18 @@ def send_sms_message(
+         provider_override or current_app.config.get("SMS_PROVIDER", "mock")
+     ).strip().lower()
+ 
+-    if provider == "textbee":
++    if not is_valid_phone(recipient) or recipient == "+910000000000":
++        if provider != "mock":
++            status, response_text = "FAILED", json.dumps({"error": "Owner phone number is missing or invalid."})
++            provider_to_call = None
++        else:
++            provider_to_call = provider
++    else:
++        provider_to_call = provider
++
++    if provider_to_call is None:
++        pass
++    elif provider == "textbee":
+         status, response_text = _send_via_textbee(recipient, message)
+     elif provider == "fast2sms":
+         status, response_text = _send_via_fast2sms(recipient, message)
+diff --git a/backend/services/trip_service.py b/backend/services/trip_service.py
+index 0dba200..41c3bf3 100644
+--- a/backend/services/trip_service.py
++++ b/backend/services/trip_service.py
+@@ -66,6 +66,9 @@ def complete_trip(
+         trip = Trip.query.filter_by(
+             session_id=session_id, vehicle_id=vehicle.vehicle_id
+         ).first()
++    if session_id and (trip is None or trip.trip_status != "ACTIVE"):
++        return trip  # stale or unknown session: never end a newer trip
++
+     if trip is None:
+         trip = (
+             Trip.query.filter_by(vehicle_id=vehicle.vehicle_id, trip_status="ACTIVE")
+diff --git a/backend/utils/validators.py b/backend/utils/validators.py
+index cc63822..a832234 100644
+--- a/backend/utils/validators.py
++++ b/backend/utils/validators.py
+@@ -116,7 +116,7 @@ def is_licence_category_allowed(
+         )
+     if vtype in {"CAR", "LMV", "FOUR_WHEELER"}:
+         return bool(tokens & {"LMV", "B", "CAR", "HMV"})
+-    return bool(tokens)
++    return False  # unknown vehicle type: fail closed
+ 
+ 
+ def safe_float(value, default: float | None = None) -> float | None:
+diff --git a/cloud/__init__.py b/cloud/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/docs/BUG_FIX_REPORT.md b/docs/BUG_FIX_REPORT.md
+new file mode 100644
+index 0000000..2b38130
+--- /dev/null
++++ b/docs/BUG_FIX_REPORT.md
+@@ -0,0 +1,32 @@
++# Bug Fix Report
++
++"pytest" = covered by an automated test. "Compile" = passes mpy-cross only. "Review" = changed but not executed.
++
++| Issue | File | Cause | Fix | Test result |
++|---|---|---|---|---|
++| Firmware fails at import | firmware/trip_manager.py | `{**dict}` unsupported | `dict.update` | Compile |
++| Old trip end closes new trip | trip_service.py | Fallback to active trip | Ignore stale session | pytest |
++| Other vehicle's trip/driver linked | accident_service.py, gps_service.py, device_routes.py | Device IDs trusted | Verify ownership | pytest (event, GPS) |
++| Buffered events lost or mistimed | accident_service.py, local_storage.py | Upload time used | Send event age | pytest |
++| Cancelled event could be confirmed and send SMS | accident_service.py | No state check | State guard | pytest |
++| Server error on reused slot | driver_routes.py | Stale mapping holds slot | Release it | pytest |
++| Re-enrolment moved slot; unproven success accepted | driver_routes.py, device_routes.py | No slot check | Reuse slot, require sensor's slot | pytest |
++| Orphan vehicle on device conflict | vehicle_routes.py | Commit before check | Check first | pytest |
++| Hard delete crashed | vehicle_routes.py | Trips require vehicle | Refuse with 409 | pytest |
++| Invalid settings / limit accepted or crashed | dashboard_routes.py, location_routes.py | No validation | Range checks | pytest |
++| `.env` owner phone ignored | sms_service.py | Seeded placeholder wins | Treat as unset | pytest |
++| Dashboard thresholds unused | device_routes.py, main.py | Never sent to Pico | Sent in heartbeat | pytest (server side) |
++| Corrupt sensor reply accepted | fingerprint.py | No checksum check | Verify checksum | pytest |
++| Full buffer evicted accidents; rejected entries retried forever | local_storage.py, trip_manager.py | One FIFO, GPS buffered | Priority, drop 4xx, no GPS buffer | pytest (buffer) |
++| Calibration wrong if module tilted | mpu6500.py | Assumed Z up | Correct along gravity | pytest |
++| IMU error stopped firmware | main.py | No exception handling | Catch and log | Compile |
++| Same finger in two slots | fingerprint.py | No search on enrol | Duplicate check | Compile |
++| Network/enrolment blocked alert handling | main.py, device_manager.py | Blocking calls | Skip while pending; no enrol in trip | Compile |
++| Missing config gave confusing import error | main.py | Wrong module name | Clear message | Compile |
++| Other-vehicle driver named in auth log | authentication_service.py | Slot IDs are per sensor | Do not attribute | pytest (rejection) |
++| Unknown vehicle type accepted any licence | validators.py | Permissive default | Reject | Review |
++| Weak secret key; login redirect | app.py, auth_routes.py | Placeholder; backslash | Random key; block | Review |
++| SMS failures | sms_service.py | No validation/retry; Fast2SMS refusal read as accepted | Validate, retry connect timeout, check body | Review |
++| Firebase never written | app.py, services | Adapter unused | Mirror GPS and events | Review (no credentials) |
++| Deactivated vehicle kept active trip | vehicle_routes.py | Not closed | Complete trip | Review |
++| Dashboard: silent failures, map offline crash, no SMS retry or driver reactivate | frontend | Missing handling | Added | Syntax check only |
+diff --git a/docs/FINAL_PROJECT_STATUS.md b/docs/FINAL_PROJECT_STATUS.md
+new file mode 100644
+index 0000000..bd87521
+--- /dev/null
++++ b/docs/FINAL_PROJECT_STATUS.md
+@@ -0,0 +1,22 @@
++# Final Project Status
++
++## Verified in software
++37 automated tests; all firmware files compile with mpy-cross; 23 dashboard pages and APIs return 200; simulator run against a live server (valid driver, unknown finger, GPS loss, impact with mock SMS).
++
++## Partial
++- Firmware HTTP calls still block. A server outage can delay sensor sampling by several seconds, so short impacts can be missed. A fix needs `_thread` or `uasyncio`.
++- Watchdog stays disabled: enrolment and HTTP retries can exceed 8 s.
++- A pending alert lives only on the Pico. If it loses power during the confirmation window, nothing is sent.
++- Failed SMS is retried from the Events page, not automatically.
++- Firebase mirrors GPS and events only, synchronously.
++- A device command whose reply is lost stays `SENT` and is not resent.
++- No CSRF tokens (session cookie is SameSite=Lax). The first-owner setup API is open until an owner exists.
++
++## Awaiting hardware
++Boot on a Pico 2 W, R307 enrol/match, GPS fix, MPU6500 ID and thresholds, LCD, LEDs, buzzer, buttons, Wi-Fi recovery, offline buffer.
++
++## Awaiting credentials
++Real SMS delivery and Firebase.
++
++## Before a demo
++Set `FLASK_HOST=0.0.0.0` so the Pico can reach the laptop. Do not use seeded demo tokens with real hardware: rotate the token in Device Management.
+diff --git a/docs/PROJECT_AUDIT_REPORT.md b/docs/PROJECT_AUDIT_REPORT.md
+new file mode 100644
+index 0000000..2f66633
+--- /dev/null
++++ b/docs/PROJECT_AUDIT_REPORT.md
+@@ -0,0 +1,19 @@
++# Project Audit Report (31 Dec 2026)
++
++## Architecture
++Pico 2 W (MicroPython, `firmware/main.py`) -> Wi-Fi/JSON with `X-Device-ID` and `X-Device-Token` -> Flask (`backend/app.py`) -> SQLite via SQLAlchemy -> Jinja/JavaScript dashboard with Leaflet. SMS adapters: mock, Textbee, Fast2SMS. Optional Firebase mirror. Device commands are polled by the Pico and acknowledged.
++
++Pins: R307 UART0 GP0/1; GPS UART1 GP8/9; MPU6500 and LCD on I2C0 GP4/5; LEDs GP14/15; buzzer GP16; buttons GP17-19; demo lock GP20.
++
++## Scope of review
++Read: firmware, backend, dashboard JavaScript, simulator, cloud adapter, hardware/setup/testing docs, and core tests. Not reviewed line by line: CSS, template markup, SVG diagrams, remaining docs.
++
++## Implemented before the audit
++Owner login, vehicle/driver/device management, fingerprint-ID authentication with licence checks, trips, GPS, suspected impacts, mock SMS, dashboard pages, simulator, 21 passing tests.
++
++## Findings
++- Critical: firmware could not start (`trip_manager.py` syntax unsupported by MicroPython); a replayed trip end could end a newer trip; GPS buffering could evict accident events; sensor errors stopped the main loop.
++- Medium: see `BUG_FIX_REPORT.md`.
++- Missing: Firebase sync was never called; dashboard detection settings had no effect.
++- Security: placeholder secret key accepted; demo device tokens are public in the repository.
++- Hardware: R307 TX level and LCD pull-up voltage must be measured before wiring.
+diff --git a/docs/api_documentation.md b/docs/api_documentation.md
+index 7ed88d0..5f2051a 100644
+--- a/docs/api_documentation.md
++++ b/docs/api_documentation.md
+@@ -48,3 +48,9 @@ All API responses return JSON with an `ok` boolean.
+ | `POST` | `/api/devices/<device_id>/rotate-token` | Rotate device API token |
+ | `POST` | `/api/devices/<device_id>/commands` | Queue device command (`PING`, etc.) |
+ | `GET/PUT` | `/api/settings` | Read/update operational thresholds & SMS recipient |
++
++## Audit changes
++- Heartbeat response includes `config` (detection thresholds, windows, GPS interval).
++- Accident event accepts optional `age_seconds` for buffered uploads. `driver_id` from devices is ignored.
++- Command ack `status` must be `COMPLETED` or `FAILED`; enrolment also needs `result.fingerprint_id` equal to the requested slot.
++- `PUT /api/settings` returns 400 for out-of-range values. Hard-deleting a vehicle with history returns 409.
+diff --git a/docs/firmware_setup.md b/docs/firmware_setup.md
+index bd8145e..e332917 100644
+--- a/docs/firmware_setup.md
++++ b/docs/firmware_setup.md
+@@ -30,3 +30,6 @@ Run `mpremote repl` (or click Run in Thonny) and confirm startup logs show:
+ - `[INFO] [GPS] NEO-M8N listening on UART1 (9600 bps).`
+ - `[INFO] [MPU6500] Verified WHO_AM_I = 0x70 at I2C addr 0x68.`
+ - `[INFO] [WIFI] Connected! IP=...`
++
++## 5. Let the Pico reach your laptop
++Set `FLASK_HOST=0.0.0.0` in `.env`, allow TCP 5000 through the laptop firewall (trusted network only), and use the laptop's LAN IP in `API_BASE_URL`. Rotate any demo device token first.
+diff --git a/docs/testing_procedure.md b/docs/testing_procedure.md
+index 133402b..c171943 100644
+--- a/docs/testing_procedure.md
++++ b/docs/testing_procedure.md
+@@ -1,16 +1,17 @@
+ # Testing Procedure
+ 
+ ## 1. Automated Software Test Suite (`pytest`)
++Also compile the firmware: `pip install mpy-cross`, then `python -m mpy_cross firmware/main.py` for each file.
+ Run:
+ ```bash
+ pytest -v
+ ```
+-Verifies all 14 core scenarios: registered driver auth, unknown rejection, valid/expired/mismatched licence, unassigned driver, trip creation & completion, GPS `(0,0)` rejection, suspected impact logging, duplicate/cooldown suppression, offline heartbeat timeout, SMS failure handling, and multi-vehicle data isolation.
++Runs 37 tests. The original ones cover: registered driver auth, unknown rejection, valid/expired/mismatched licence, unassigned driver, trip creation & completion, GPS `(0,0)` rejection, suspected impact logging, duplicate/cooldown suppression, offline heartbeat timeout, SMS failure handling, and multi-vehicle data isolation.
+ 
+ ## 2. Pre-Hardware Simulation Testing
+ 1. Start backend: `python scripts/run_development.py`
+ 2. Run valid rider + GPS + impact: `python simulation/simulated_vehicle.py --fingerprint-id 1 --steps 4 --impact`
+-3. Run expired licence test: `python simulation/simulated_vehicle.py --fingerprint-id 3`
++3. Run expired licence test: `python simulation/simulated_vehicle.py --fingerprint-id 3` (demo slot 3 is expired)
+ 4. Run unknown fingerprint test: `python simulation/simulated_vehicle.py --fingerprint-id 99`
+ 5. Run GPS unavailable test: `python simulation/simulated_vehicle.py --fingerprint-id 1 --gps-offline --steps 2`
+ 
+diff --git a/firmware/device_manager.py b/firmware/device_manager.py
+index 8c9928e..87fa71a 100644
+--- a/firmware/device_manager.py
++++ b/firmware/device_manager.py
+@@ -26,6 +26,8 @@ class DeviceManager:
+         self.command_poll_interval_s = command_poll_interval_s
+         self._last_hb_ms = -heartbeat_interval_s * 1000
+         self._last_poll_ms = 0
++        self.remote_config = None
++        self._in_trip = False
+ 
+     def send_heartbeat(self):
+         if not self.wifi.is_connected():
+@@ -35,11 +37,14 @@ class DeviceManager:
+             "firmware_version": self.firmware_version,
+             "rssi_dbm": self.wifi.rssi(),
+         }
+-        ok, _ = self.api_client.post("/api/device/heartbeat", payload, retry=False)
++        ok, resp = self.api_client.post("/api/device/heartbeat", payload, retry=False)
++        if ok and isinstance(resp, dict):
++            self.remote_config = resp.get("config")
+         self._last_hb_ms = time.ticks_ms()
+         return ok
+ 
+-    def tick(self):
++    def tick(self, in_trip=False):
++        self._in_trip = in_trip
+         if not self.wifi.is_connected():
+             return
+         now = time.ticks_ms()
+@@ -73,6 +78,12 @@ class DeviceManager:
+ 
+         if cmd_type == "ENROL_FINGERPRINT":
+             slot_id = int(payload.get("suggested_slot_id", 1))
++            if self._in_trip:  # enrolment blocks impact monitoring
++                self.api_client.post(
++                    "/api/device/command-ack",
++                    {"command_id": cmd_id, "status": "FAILED", "result_message": "Trip active; retry when parked"},
++                )
++                return
+             ok, msg = self.fingerprint.enroll_finger(
+                 slot_id,
+                 lcd_callback=lambda l1, l2: self.lcd.show(l1, l2),
+diff --git a/firmware/fingerprint.py b/firmware/fingerprint.py
+index 76e5651..3875204 100644
+--- a/firmware/fingerprint.py
++++ b/firmware/fingerprint.py
+@@ -107,6 +107,9 @@ class R307Fingerprint:
+                             if len(buf) >= total:
+                                 pid = buf[idx + 6]
+                                 data = bytes(buf[idx + 9:total - 2])
++                                checksum = sum(buf[idx + 6:total - 2]) & 0xFFFF
++                                if checksum != struct.unpack(">H", buf[total - 2:total])[0]:
++                                    return None, b""  # corrupted reply: fail closed
+                                 if pid == PID_ACK and len(data) >= 1:
+                                     return data[0], data[1:]
+             time.sleep_ms(10)
+@@ -193,6 +196,16 @@ class R307Fingerprint:
+         if not _wait_capture(1):
+             return False, "First finger capture timed out"
+ 
++        # Refuse a finger that is already stored in a different slot.
++        self._send_command(bytes([CMD_SEARCH, 0x01]) + struct.pack(">HH", 0x0000, 0x03E8))
++        code, data = self._read_ack(timeout_ms=900)
++        if code == ACK_OK and len(data) >= 4:
++            found = struct.unpack(">H", data[:2])[0]
++            if found != int(slot_id):
++                return False, "Finger already enrolled in slot #{}".format(found)
++        elif code != ACK_NOT_FOUND:
++            return False, "Could not check for duplicate finger"
++
+         _notify("REMOVE FINGER", "PLEASE WAIT...")
+         time.sleep_ms(1500)
+ 
+diff --git a/firmware/local_storage.py b/firmware/local_storage.py
+index 63c5295..b5294f2 100644
+--- a/firmware/local_storage.py
++++ b/firmware/local_storage.py
+@@ -10,6 +10,10 @@ except ImportError:
+     import json
+ 
+ import logger
++import random
++import time
++
++_BOOT = random.getrandbits(32)
+ 
+ 
+ class LocalEventBuffer:
+@@ -18,12 +22,18 @@ class LocalEventBuffer:
+         self.max_entries = max_entries
+ 
+     def append(self, endpoint, payload):
+-        entry = {"endpoint": endpoint, "payload": payload}
++        entry = {"endpoint": endpoint, "payload": payload, "boot": _BOOT, "ms": time.ticks_ms()}
+         try:
+             lines = self._read_lines()
+             lines.append(json.dumps(entry))
+-            if len(lines) > self.max_entries:
+-                lines = lines[-self.max_entries:]
++            while len(lines) > self.max_entries:
++                # Drop the oldest non-accident entry first.
++                for i, line in enumerate(lines):
++                    if "accident-event" not in line:
++                        del lines[i]
++                        break
++                else:
++                    del lines[0]
+             with open(self.filepath, "w") as f:
+                 for line in lines:
+                     f.write(line + "\n")
+@@ -45,11 +55,20 @@ class LocalEventBuffer:
+                 break
+             try:
+                 item = json.loads(line)
+-                ok, _ = api_client.post(item["endpoint"], item["payload"], retry=False)
++                payload = item["payload"]
++                if item.get("boot") == _BOOT:
++                    payload["age_seconds"] = time.ticks_diff(time.ticks_ms(), item["ms"]) // 1000
++                ok, resp = api_client.post(item["endpoint"], payload, retry=False)
++                status = resp.get("status_code") if isinstance(resp, dict) else None
+                 if ok:
+                     sent += 1
++                elif status in (400, 404, 409, 422):
++                    logger.warn("STORAGE", "Dropping rejected entry (HTTP {})".format(status))
+                 else:
+                     remaining.append(line)
++                    if status is None:  # server unreachable: stop, do not stall
++                        remaining.extend(lines[idx + 1:])
++                        break
+             except Exception:
+                 remaining.append(line)
+         try:
+diff --git a/firmware/main.py b/firmware/main.py
+index 2d93a56..1c63be1 100644
+--- a/firmware/main.py
++++ b/firmware/main.py
+@@ -4,13 +4,14 @@ Educational tabletop bike prototype ONLY.
+ Lock/unlock control drives a low-voltage demonstration LED or small servo on GP20.
+ """
+ 
++import random
+ import time
+ import logger
+ 
+ try:
+     import config
+ except ImportError:
+-    import config_example as config  # fallback if user has not copied config.py yet
++    raise SystemExit("config.py missing: copy config.example.py to config.py and edit it.")
+ 
+ try:
+     from machine import I2C, Pin, WDT
+@@ -35,6 +36,27 @@ from trip_manager import TripManager
+ from wifi_manager import WifiManager
+ 
+ 
++_boot_id = "{:08x}".format(random.getrandbits(32))
++
++
++def _read_imu(imu):
++    try:
++        return imu.read()
++    except Exception as exc:  # loose wire or I2C glitch must not stop the loop
++        logger.warn("MPU6500", "Read failed: {}".format(exc))
++        return None
++
++
++def _apply_config(cfg, detector, trip_mgr):
++    if not cfg:
++        return
++    detector.accel_threshold_g = cfg.get("impact_accel_threshold_g", detector.accel_threshold_g)
++    detector.gyro_threshold_dps = cfg.get("impact_gyro_threshold_dps", detector.gyro_threshold_dps)
++    detector.confirm_window_s = int(cfg.get("event_confirmation_window_seconds", detector.confirm_window_s))
++    detector.cooldown_s = int(cfg.get("accident_cooldown_seconds", detector.cooldown_s))
++    trip_mgr.gps_interval_s = int(cfg.get("gps_reporting_interval_seconds", trip_mgr.gps_interval_s))
++
++
+ def _send_accident_event(api_client, storage, vehicle_id, trip_mgr, evt_type, sample, gps_payload):
+     payload = {
+         "vehicle_id": vehicle_id,
+@@ -51,7 +73,7 @@ def _send_accident_event(api_client, storage, vehicle_id, trip_mgr, evt_type, sa
+         "gyroscope_magnitude": sample.get("gyroscope_magnitude"),
+         "latitude": gps_payload.get("latitude") if gps_payload.get("gps_fix") else None,
+         "longitude": gps_payload.get("longitude") if gps_payload.get("gps_fix") else None,
+-        "dedup_key": "{}-{}".format(vehicle_id, time.ticks_ms()),
++        "dedup_key": "{}-{}-{}".format(vehicle_id, _boot_id, time.ticks_ms()),
+         "notes": "Reported from Pico 2 W ({}).".format(evt_type),
+     }
+     ok, _ = api_client.post("/api/device/accident-event", payload, retry=True)
+@@ -89,8 +111,12 @@ def main():
+     gps.init()
+ 
+     imu = MPU6500(i2c, address=config.MPU6500_ADDR)
+-    if imu.init():
+-        imu.calibrate(samples=40)
++    try:
++        if imu.init():
++            imu.calibrate(samples=40)
++    except Exception as exc:
++        imu.available = False
++        logger.error("MPU6500", "Disabled: {}".format(exc))
+ 
+     # 3. Network, API client, and offline event buffer
+     wifi = WifiManager(config.WIFI_SSID, config.WIFI_PASSWORD, config.WIFI_CONNECT_TIMEOUT_S)
+@@ -138,10 +164,13 @@ def main():
+         buzzer.tick()
+         wifi.tick()
+         gps.poll()
+-        dev_mgr.tick()
++        # No slow network work while the driver is deciding on an alert.
++        if not detector.pending:
++            dev_mgr.tick(in_trip=trip_mgr.is_active)
++            _apply_config(dev_mgr.remote_config, detector, trip_mgr)
+ 
+         # Periodically flush offline buffer when back online
+-        if wifi.is_connected() and time.ticks_diff(now, last_flush_ms) >= 15000:
++        if not detector.pending and wifi.is_connected() and time.ticks_diff(now, last_flush_ms) >= 15000:
+             last_flush_ms = now
+             storage.flush(api, max_batch=3)
+ 
+@@ -173,7 +202,7 @@ def main():
+         # Sample MPU6500 at configured interval
+         if imu.available and time.ticks_diff(now, last_imu_ms) >= config.MPU_SAMPLE_INTERVAL_MS:
+             last_imu_ms = now
+-            latest_imu = imu.read()
++            latest_imu = _read_imu(imu)
+             if detector.evaluate_sample(latest_imu):
+                 leds.set_alert()
+                 buzzer.beep_alert()
+@@ -210,6 +239,8 @@ def main():
+                 lcd.show("TRIP ACTIVE", gps_txt)
+             else:
+                 lcd.show("SMART VEHICLE", "PLACE YOUR FINGER")
++            if not trip_mgr.is_active:
++                leds.set_red(False)
+ 
+         time.sleep_ms(20)
+ 
+diff --git a/firmware/mpu6500.py b/firmware/mpu6500.py
+index 0a74051..81d74de 100644
+--- a/firmware/mpu6500.py
++++ b/firmware/mpu6500.py
+@@ -109,8 +109,13 @@ class MPU6500:
+             sgz += gz / GYRO_SENS_500DPS
+             time.sleep_ms(10)
+ 
+-        # Keep +1.0 g gravity on Z axis after calibration
+-        self.accel_offset = (sax / samples, say / samples, (saz / samples) - 1.0)
++        # Remove only the error in gravity's size, along whatever way it points,
++        # so calibration works however the module is mounted.
++        mean = (sax / samples, say / samples, saz / samples)
++        size = math.sqrt(sum(v * v for v in mean))
++        if size < 0.5:
++            return False
++        self.accel_offset = tuple(v - v / size for v in mean)
+         self.gyro_offset = (sgx / samples, sgy / samples, sgz / samples)
+         logger.info("MPU6500", "Calibration complete.")
+         return True
+diff --git a/firmware/trip_manager.py b/firmware/trip_manager.py
+index 505a9f4..b7e00e4 100644
+--- a/firmware/trip_manager.py
++++ b/firmware/trip_manager.py
+@@ -61,8 +61,8 @@ class TripManager:
+         payload = {
+             "vehicle_id": self.vehicle_id,
+             "session_id": self.session_id,
+-            **gps_payload,
+         }
+-        ok, _ = self.api_client.post("/api/device/gps", payload, retry=False)
+-        if not ok:
+-            self.storage.append("/api/device/gps", payload)
++        payload.update(gps_payload)  # MicroPython has no {**dict} syntax
++        # Periodic positions are not buffered: replayed old fixes would look
++        # current and could push accident events out of the small buffer.
++        self.api_client.post("/api/device/gps", payload, retry=False)
+diff --git a/frontend/static/js/app.js b/frontend/static/js/app.js
+index bc2503c..9b46874 100644
+--- a/frontend/static/js/app.js
++++ b/frontend/static/js/app.js
+@@ -135,7 +135,11 @@ window.SVS = (function () {
+         const fn = confirmCallback;
+         confirmCallback = null;
+         closeModal("confirm-modal");
+-        if (typeof fn === "function") await fn();
++        try {
++          if (typeof fn === "function") await fn();
++        } catch (err) {
++          toast(err.message, "danger");
++        }
+       });
+     }
+ 
+diff --git a/frontend/static/js/drivers.js b/frontend/static/js/drivers.js
+index 7e52af5..083f69d 100644
+--- a/frontend/static/js/drivers.js
++++ b/frontend/static/js/drivers.js
+@@ -17,7 +17,7 @@ document.addEventListener("DOMContentLoaded", () => {
+       : `<span style="color:var(--text-muted);font-size:12px;">No vehicles registered yet.</span>`;
+ 
+     const sel = document.getElementById("enrol-vehicle");
+-    sel.innerHTML = vehiclesCache.map((v) => `<option value="${SVS.escapeHtml(v.vehicle_id)}">${SVS.escapeHtml(v.vehicle_id)} — ${SVS.escapeHtml(v.vehicle_name)} (${v.device_id || "No device"})</option>`).join("");
++    sel.innerHTML = vehiclesCache.map((v) => `<option value="${SVS.escapeHtml(v.vehicle_id)}">${SVS.escapeHtml(v.vehicle_id)} — ${SVS.escapeHtml(v.vehicle_name)} (${SVS.escapeHtml(v.device_id || "No device")})</option>`).join("");
+   }
+ 
+   async function loadDrivers() {
+@@ -55,7 +55,9 @@ document.addEventListener("DOMContentLoaded", () => {
+             <div class="btn-group">
+               <button type="button" class="btn btn-sm btn-primary" data-enrol="${SVS.escapeHtml(d.driver_id)}">Enrol FP</button>
+               <button type="button" class="btn btn-sm btn-outline" data-edit="${SVS.escapeHtml(d.driver_id)}">Edit</button>
+-              <button type="button" class="btn btn-sm btn-danger" data-del="${SVS.escapeHtml(d.driver_id)}">Deactivate</button>
++              ${d.is_active
++                ? `<button type="button" class="btn btn-sm btn-danger" data-del="${SVS.escapeHtml(d.driver_id)}">Deactivate</button>`
++                : `<button type="button" class="btn btn-sm btn-outline" data-on="${SVS.escapeHtml(d.driver_id)}">Reactivate</button>`}
+             </div>
+           </td>
+         </tr>`;
+@@ -63,6 +65,14 @@ document.addEventListener("DOMContentLoaded", () => {
+ 
+     body.querySelectorAll("[data-edit]").forEach((btn) => btn.addEventListener("click", () => openEdit(btn.dataset.edit)));
+     body.querySelectorAll("[data-enrol]").forEach((btn) => btn.addEventListener("click", () => openEnrol(btn.dataset.enrol)));
++    body.querySelectorAll("[data-on]").forEach((btn) => btn.addEventListener("click", async () => {
++      try {
++        await SVS.api(`/api/drivers/${encodeURIComponent(btn.dataset.on)}`, { method: "PUT", body: JSON.stringify({ is_active: true }) });
++        loadDrivers();
++      } catch (err) {
++        SVS.toast(err.message, "danger");
++      }
++    }));
+     body.querySelectorAll("[data-del]").forEach((btn) => {
+       btn.addEventListener("click", () => {
+         const id = btn.dataset.del;
+diff --git a/frontend/static/js/events.js b/frontend/static/js/events.js
+index 503548b..3cfa619 100644
+--- a/frontend/static/js/events.js
++++ b/frontend/static/js/events.js
+@@ -1,6 +1,10 @@
+ /* Suspected impact / accident events map & confirmation workflow controller. */
+ 
+ document.addEventListener("DOMContentLoaded", () => {
++  if (!window.L) {
++    document.getElementById("events-map").textContent = "Map library could not load. Check the internet connection and reload.";
++    return;
++  }
+   const map = L.map("events-map").setView([13.0041, 80.2405], 12);
+   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+     maxZoom: 19,
+@@ -40,7 +44,7 @@ document.addEventListener("DOMContentLoaded", () => {
+     }
+ 
+     body.innerHTML = eventsCache.map((e) => {
+-      const canAct = e.confirmation_status === "PENDING_CONFIRMATION";
++      const canAct = e.confirmation_status === "PENDING_CONFIRMATION" || e.event_status === "NOTIFICATION_FAILED";
+       const actions = canAct
+         ? `<div class="btn-group">
+              <button type="button" class="btn btn-sm btn-danger" data-confirm-evt="${SVS.escapeHtml(e.event_id)}">Confirm</button>
+@@ -85,9 +89,13 @@ document.addEventListener("DOMContentLoaded", () => {
+     body.querySelectorAll("[data-cancel-evt]").forEach((btn) => {
+       btn.addEventListener("click", async () => {
+         const id = btn.dataset.cancelEvt;
+-        await SVS.api(`/api/events/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+-        SVS.toast(`Event ${id} cancelled.`, "info");
+-        loadEvents();
++        try {
++          await SVS.api(`/api/events/${encodeURIComponent(id)}/cancel`, { method: "POST" });
++          SVS.toast(`Event ${id} cancelled.`, "info");
++          loadEvents();
++        } catch (err) {
++          SVS.toast(err.message, "danger");
++        }
+       });
+     });
+ 
+diff --git a/frontend/static/js/tracking.js b/frontend/static/js/tracking.js
+index a66c365..d4f2ad1 100644
+--- a/frontend/static/js/tracking.js
++++ b/frontend/static/js/tracking.js
+@@ -1,6 +1,10 @@
+ /* Multi-vehicle Live GPS Tracking map using Leaflet.js & OpenStreetMap. */
+ 
+ document.addEventListener("DOMContentLoaded", () => {
++  if (!window.L) {
++    document.getElementById("live-map").textContent = "Map library could not load. Check the internet connection and reload.";
++    return;
++  }
+   const map = L.map("live-map").setView([13.0067, 80.2206], 12);
+   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+     maxZoom: 19,
+@@ -131,7 +135,7 @@ document.addEventListener("DOMContentLoaded", () => {
+           .on("click", () => {
+             selectedId = v.vehicle_id;
+             renderList(lastData);
+-            renderDetail(v);
++            renderDetail(lastData.find((x) => x.vehicle_id === v.vehicle_id) || v);
+           });
+       }
+     });
+diff --git a/frontend/templates/vehicle_details.html b/frontend/templates/vehicle_details.html
+index 57b5b17..da602be 100644
+--- a/frontend/templates/vehicle_details.html
++++ b/frontend/templates/vehicle_details.html
+@@ -97,7 +97,7 @@ document.addEventListener("DOMContentLoaded", async () => {
+       <tr><td class="mono">${SVS.escapeHtml(e.event_id)}</td><td>${e.acceleration_magnitude} g</td><td>${e.gyroscope_magnitude}</td><td>${SVS.statusBadge(e.event_status)}</td></tr>`).join("") : `<tr><td colspan="4" class="empty-state">No suspected impact events.</td></tr>`;
+ 
+     const loc = v.last_location;
+-    if (loc) {
++    if (loc && window.L) {
+       const map = L.map("vd-map").setView([loc.latitude, loc.longitude], 14);
+       L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap" }).addTo(map);
+       if (res.track.length > 1) {
+diff --git a/scripts/setup_environment.py b/scripts/setup_environment.py
+index 09bae1c..6dbd428 100644
+--- a/scripts/setup_environment.py
++++ b/scripts/setup_environment.py
+@@ -1,7 +1,6 @@
+ """Environment bootstrap helper: copies .env.example to .env if missing."""
+ 
+ import secrets
+-import shutil
+ from pathlib import Path
+ 
+ ROOT = Path(__file__).resolve().parent.parent
+diff --git a/tests/test_firmware_host.py b/tests/test_firmware_host.py
+new file mode 100644
+index 0000000..f1db10a
+--- /dev/null
++++ b/tests/test_firmware_host.py
+@@ -0,0 +1,78 @@
++"""Host tests for Pico logic (no hardware): MicroPython time calls are stubbed."""
++
++import struct
++import sys
++import time
++from pathlib import Path
++
++import pytest
++
++sys.path.append(str(Path(__file__).resolve().parent.parent / "firmware"))
++
++
++@pytest.fixture(autouse=True)
++def ticks(monkeypatch):
++    monkeypatch.setattr(time, "ticks_ms", lambda: int(time.monotonic() * 1000), raising=False)
++    monkeypatch.setattr(time, "ticks_diff", lambda a, b: a - b, raising=False)
++    monkeypatch.setattr(time, "ticks_add", lambda a, b: a + b, raising=False)
++    monkeypatch.setattr(time, "sleep_ms", lambda ms: None, raising=False)
++
++
++class FakeUart:
++    def __init__(self, reply):
++        self.reply, self.ready = reply, False
++
++    def write(self, _):
++        self.ready = True
++
++    def any(self):
++        return self.ready
++
++    def read(self):
++        self.ready = False
++        return self.reply
++
++
++def _ack(corrupt=False):
++    body = bytes([0x07]) + struct.pack(">H", 3) + b"\x00"
++    checksum = sum(body) + (1 if corrupt else 0)
++    return b"\xEF\x01\xFF\xFF\xFF\xFF" + body + struct.pack(">H", checksum)
++
++
++@pytest.mark.parametrize("corrupt,expected", [(False, True), (True, False)])
++def test_fingerprint_reply_checksum(corrupt, expected):
++    from fingerprint import R307Fingerprint
++
++    sensor = R307Fingerprint(timeout_ms=50)
++    sensor.uart = FakeUart(_ack(corrupt))
++    assert sensor.verify_password() is expected
++
++
++def test_offline_buffer_keeps_accidents_and_drops_rejected(tmp_path):
++    from local_storage import LocalEventBuffer
++
++    buf = LocalEventBuffer(str(tmp_path / "q.jsonl"), max_entries=2)
++    buf.append("/api/device/accident-event", {})
++    buf.append("/api/device/trip/end", {})
++    buf.append("/api/device/trip/end", {})
++    assert "accident-event" in buf._read_lines()[0]
++
++    class Api:
++        def post(self, endpoint, payload, retry=False):
++            assert "age_seconds" in payload
++            return False, {"status_code": 400}
++
++    buf.flush(Api())
++    assert buf._read_lines() == []
++
++
++def test_calibration_works_when_mounted_sideways():
++    from mpu6500 import MPU6500
++
++    imu = MPU6500(None)
++    imu.available = True
++    imu.read_raw = lambda: (4200, 0, 0, 0, 0, 0, 0)  # gravity on X
++    imu.calibrate(samples=5)
++    sample = imu.read()
++    assert sample["accel_x"] == pytest.approx(1.0, abs=0.01)
++    assert sample["accel_z"] == pytest.approx(0.0, abs=0.01)
+diff --git a/tests/test_regressions.py b/tests/test_regressions.py
+new file mode 100644
+index 0000000..b4b1300
+--- /dev/null
++++ b/tests/test_regressions.py
+@@ -0,0 +1,102 @@
++"""Regression tests for defects found during the project audit."""
++
++from backend.extensions import db
++from backend.models import AccidentEvent, FingerprintMapping, Notification, Trip, Vehicle
++from tests.conftest import TOKEN_B2, device_headers
++
++
++def _auth(client, fp=1):
++    return client.post("/api/device/authentication", headers=device_headers(),
++                       json={"vehicle_id": "BIKE-001", "fingerprint_id": fp}).get_json()
++
++
++def _impact(client, **extra):
++    body = {"vehicle_id": "BIKE-001", "confirmed": True, "accel_x": 4.0, **extra}
++    return client.post("/api/device/accident-event", headers=device_headers(), json=body)
++
++
++def test_stale_trip_end_does_not_end_newer_trip(app, client):
++    old = _auth(client)["session_id"]
++    new = _auth(client)["session_id"]
++    client.post("/api/device/trip/end", headers=device_headers(), json={"session_id": old})
++    with app.app_context():
++        assert db.session.get(Trip, new).trip_status == "ACTIVE"
++        assert db.session.get(Vehicle, "BIKE-001").lock_status == "UNLOCKED"
++
++
++def test_other_vehicle_session_is_not_linked(app, client):
++    other = client.post("/api/device/authentication", headers=device_headers("PICO-BIKE-002", TOKEN_B2),
++                        json={"fingerprint_id": 4}).get_json()["session_id"]
++    event = _impact(client, session_id=other).get_json()["event"]
++    assert event["session_id"] != other and event["driver_id"] != "DRV-004"
++    gps = client.post("/api/device/gps", headers=device_headers(),
++                      json={"session_id": other, "latitude": 9.4, "longitude": 77.5}).get_json()
++    assert gps["location"]["session_id"] is None
++
++
++def test_buffered_events_keep_their_own_time(app, client):
++    _impact(client, dedup_key="a", age_seconds=600)
++    second = _impact(client, dedup_key="b")
++    assert second.status_code == 201 and second.get_json()["duplicate"] is False
++
++
++def test_cancelled_event_cannot_be_confirmed(app, owner_client):
++    eid = _impact(owner_client, confirmed=False).get_json()["event"]["event_id"]
++    owner_client.post(f"/api/events/{eid}/cancel")
++    owner_client.post(f"/api/events/{eid}/confirm")
++    with app.app_context():
++        assert db.session.get(AccidentEvent, eid).confirmation_status == "CANCELLED"
++        assert Notification.query.count() == 0
++
++
++def test_manual_slot_held_by_failed_mapping(app, owner_client):
++    with app.app_context():
++        db.session.get(FingerprintMapping, "M2").enrolment_status = "FAILED"
++        db.session.commit()
++    r = owner_client.post("/api/drivers/DRV-001/enrol-fingerprint",
++                          json={"vehicle_id": "BIKE-001", "mode": "MANUAL_LOCAL", "fingerprint_id": 2})
++    assert r.status_code == 200
++
++
++def test_reenrolment_reuses_slot_and_needs_sensor_proof(app, owner_client):
++    r = owner_client.post("/api/drivers/DRV-001/enrol-fingerprint",
++                          json={"vehicle_id": "BIKE-001"}).get_json()
++    assert r["mapping"]["fingerprint_id"] == 1
++    owner_client.post("/api/device/command-ack", headers=device_headers(),
++                      json={"command_id": r["command"]["command_id"], "status": "COMPLETED"})
++    with app.app_context():
++        assert db.session.get(FingerprintMapping, "M1").enrolment_status != "ENROLLED"
++
++
++def test_vehicle_device_conflict_leaves_no_orphan(app, owner_client):
++    r = owner_client.post("/api/vehicles", json={"vehicle_id": "BIKE-009", "vehicle_name": "X",
++                                                 "device_id": "PICO-BIKE-001"})
++    assert r.status_code == 409
++    with app.app_context():
++        assert db.session.get(Vehicle, "BIKE-009") is None
++
++
++def test_hard_delete_with_history_is_refused(app, owner_client):
++    _auth(owner_client)
++    assert owner_client.delete("/api/vehicles/BIKE-001?hard=1").status_code == 409
++
++
++def test_settings_are_validated(owner_client):
++    r = owner_client.put("/api/settings", json={"accident_cooldown_seconds": "abc"})
++    assert r.status_code == 400
++
++
++def test_bad_location_limit(owner_client):
++    assert owner_client.get("/api/vehicles/BIKE-001/location?limit=abc").status_code == 200
++
++
++def test_env_phone_used_when_setting_is_placeholder(app, client):
++    app.config["OWNER_PHONE_NUMBER"] = "+919000000001"
++    _impact(client)
++    with app.app_context():
++        assert Notification.query.one().recipient == "+919000000001"
++
++
++def test_heartbeat_sends_detection_config(client):
++    r = client.post("/api/device/heartbeat", headers=device_headers(), json={}).get_json()
++    assert r["config"]["impact_accel_threshold_g"] == 3.0

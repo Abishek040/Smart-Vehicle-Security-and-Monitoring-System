@@ -1,6 +1,10 @@
 /* Multi-vehicle Live GPS Tracking map using Leaflet.js & OpenStreetMap. */
 
 document.addEventListener("DOMContentLoaded", () => {
+  if (!window.L) {
+    document.getElementById("live-map").textContent = "Map library could not load. Check the internet connection and reload.";
+    return;
+  }
   const map = L.map("live-map").setView([13.0067, 80.2206], 12);
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
@@ -131,7 +135,7 @@ document.addEventListener("DOMContentLoaded", () => {
           .on("click", () => {
             selectedId = v.vehicle_id;
             renderList(lastData);
-            renderDetail(v);
+            renderDetail(lastData.find((x) => x.vehicle_id === v.vehicle_id) || v);
           });
       }
     });
