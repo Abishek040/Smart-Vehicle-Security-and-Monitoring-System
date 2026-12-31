@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Notifications — SmartBike IoT{% endblock %}
+{% block page_title %}SMS Notification History{% endblock %}
+
+{% block content %}
+<div class="grid-2" style="grid-template-columns:1.4fr 1fr;">
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Gateway Status</h2></div>
+    <div class="card-body">
+      <div class="kv-grid">
+        <div class="kv-item"><div class="kv-label">Active Provider</div><div class="kv-val mono" id="notif-provider">{{ sms_provider|upper }}</div></div>
+        <div class="kv-item"><div class="kv-label">Configured Recipient</div><div class="kv-val mono" id="notif-recipient">Loading…</div></div>
+      </div>
+      <p style="font-size:12px;color:var(--text-muted);margin:10px 0 0;">API keys stay strictly in server environment variables (<code>.env</code>). Status <code>REQUEST_ACCEPTED</code> means the gateway accepted the request — not guaranteed carrier delivery.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Send Test Alert</h2></div>
+    <div class="card-body">
+      <form id="test-sms-form" style="display:flex;gap:8px;flex-wrap:wrap;">
+        <input class="form-control mono" id="test-sms-recipient" placeholder="+919876543210" style="flex:1;min-width:160px;" />
+        <button type="submit" class="btn btn-primary">Send Test SMS</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Dispatch History</h2>
+    <button type="button" class="btn btn-sm btn-outline" id="btn-refresh-notifs">Refresh</button>
+  </div>
+  <div class="card-body no-pad table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Vehicle / Driver</th>
+          <th>Event</th>
+          <th>Recipient</th>
+          <th>Message Preview</th>
+          <th>Provider</th>
+          <th>Status</th>
+          <th>Date/Time</th>
+        </tr>
+      </thead>
+      <tbody id="notifications-table-body">
+        <tr><td colspan="8" class="empty-state">Loading notifications…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/notifications.js') }}"></script>
+{% endblock %}

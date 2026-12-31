@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% block title %}Device Management — SmartBike IoT{% endblock %}
+{% block page_title %}Device Management{% endblock %}
+
+{% block content %}
+<div class="page-header-row">
+  <p class="page-subtitle">Manage Raspberry Pi Pico 2 W controllers, API token rotation, heartbeat recency, and remote command queues.</p>
+  <button type="button" class="btn btn-primary" id="btn-register-device">+ Register Device</button>
+</div>
+
+<div class="card">
+  <div class="card-header"><h2 class="card-title">Registered Controllers</h2></div>
+  <div class="card-body no-pad table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Device ID</th><th>Vehicle</th><th>Status</th><th>Firmware</th><th>Token Hint</th><th>RSSI</th><th>Last Heartbeat</th><th>Actions</th></tr></thead>
+      <tbody id="devices-body"><tr><td colspan="8" class="empty-state">Loading devices…</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header"><h2 class="card-title">Recent Remote Command Queue</h2></div>
+  <div class="card-body no-pad table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Command ID</th><th>Device</th><th>Type</th><th>Status</th><th>Result Message</th><th>Created</th></tr></thead>
+      <tbody id="commands-body"><tr><td colspan="6" class="empty-state">Loading commands…</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Register Device Modal -->
+<div class="modal-backdrop" id="device-modal">
+  <div class="modal-dialog" style="max-width:460px;">
+    <div class="modal-header">
+      <h3 class="modal-title">Register Pico 2 W Device</h3>
+      <button type="button" class="modal-close" data-close-modal="device-modal">&times;</button>
+    </div>
+    <form id="device-form">
+      <div class="modal-body">
+        <div class="form-group" style="margin-bottom:12px;">
+          <label class="form-label" for="dev-id">Device ID *</label>
+          <input class="form-control mono" id="dev-id" required placeholder="e.g. PICO-BIKE-004" />
+        </div>
+        <div class="form-group" style="margin-bottom:12px;">
+          <label class="form-label" for="dev-vid">Pair with Vehicle ID (Optional)</label>
+          <input class="form-control mono" id="dev-vid" placeholder="e.g. BIKE-004" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="dev-fw">Firmware Version</label>
+          <input class="form-control mono" id="dev-fw" value="1.0.0-pico2w" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-close-modal="device-modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">Register &amp; Generate Token</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Token Modal -->
+<div class="modal-backdrop" id="dev-token-modal">
+  <div class="modal-dialog" style="max-width:480px;">
+    <div class="modal-header">
+      <h3 class="modal-title">Save Device Token</h3>
+      <button type="button" class="modal-close" data-close-modal="dev-token-modal">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p style="margin-top:0;color:var(--text-secondary);">Paste this into <code>firmware/config.py</code> as <code>DEVICE_API_TOKEN</code>. It will not be displayed again.</p>
+      <div class="token-box" id="dev-issued-token"></div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-outline" id="btn-copy-dev-token">Copy</button>
+      <button type="button" class="btn btn-primary" data-close-modal="dev-token-modal">Done</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  async function loadDevices() {
+    const res = await SVS.api("/api/devices");
+    const db = document.getElementById("devices-body");
+    db.innerHTML = res.devices.length ? res.devices.map(d => `
+      <tr>
+        <td class="mono"><strong>${SVS.escapeHtml(d.device_id)}</strong></td>
+        <td class="mono">${SVS.escapeHtml(d.vehicle_id || "Unpaired")}</td>
+        <td>${SVS.statusBadge(d.device_status)}</td>
+        <td class="mono">${SVS.escapeHtml(d.firmware_version)}</td>
+        <td class="mono">••••${SVS.escapeHtml(d.token_hint)}</td>
+        <td>${d.rssi_dbm != null ? d.rssi_dbm + " dBm" : "—"}</td>
+        <td>${SVS.timeAgo(d.last_seen)}</td>
+        <td>
+          <div class="btn-group">
+            <button type="button" class="btn btn-sm btn-outline" data-ping="${SVS.escapeHtml(d.device_id)}">Ping</button>
+            <button type="button" class="btn btn-sm btn-danger" data-rotate="${SVS.escapeHtml(d.device_id)}">Rotate Token</button>
+          </div>
+        </td>
+      </tr>`).join("") : `<tr><td colspan="8" class="empty-state">No devices registered.</td></tr>`;
+
+    const cb = document.getElementById("commands-body");
+    cb.innerHTML = res.recent_commands.length ? res.recent_commands.map(c => `
+      <tr>
+        <td class="mono">${SVS.escapeHtml(c.command_id)}</td>
+        <td class="mono">${SVS.escapeHtml(c.device_id)}</td>
+        <td class="mono">${SVS.escapeHtml(c.command_type)}</td>
+        <td>${SVS.statusBadge(c.command_status)}</td>
+        <td>${SVS.escapeHtml(c.result_message || "—")}</td>
+        <td>${SVS.formatDateTime(c.created_at)}</td>
+      </tr>`).join("") : `<tr><td colspan="6" class="empty-state">No remote commands queued.</td></tr>`;
+
+    db.querySelectorAll("[data-ping]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        try {
+          await SVS.api(`/api/devices/${encodeURIComponent(btn.dataset.ping)}/commands`, { method: "POST", body: JSON.stringify({ command_type: "PING" }) });
+          SVS.toast(`PING command queued for ${btn.dataset.ping}`, "success");
+          loadDevices();
+        } catch (err) { SVS.toast(err.message, "danger"); }
+      });
+    });
+
+    db.querySelectorAll("[data-rotate]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.rotate;
+        SVS.confirmAction("Rotate Device Token", `Old token for ${id} will stop working immediately. Continue?`, async () => {
+          try {
+            const r = await SVS.api(`/api/devices/${encodeURIComponent(id)}/rotate-token`, { method: "POST" });
+            document.getElementById("dev-issued-token").textContent = r.device_token_once;
+            SVS.openModal("dev-token-modal");
+            loadDevices();
+          } catch (err) { SVS.toast(err.message, "danger"); }
+        }, "Rotate Token");
+      });
+    });
+  }
+
+  document.getElementById("btn-register-device").addEventListener("click", () => SVS.openModal("device-modal"));
+  document.getElementById("btn-copy-dev-token").addEventListener("click", async () => {
+    await navigator.clipboard.writeText(document.getElementById("dev-issued-token").textContent);
+    SVS.toast("Token copied to clipboard.", "success");
+  });
+  document.getElementById("device-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const r = await SVS.api("/api/device/register", {
+        method: "POST",
+        body: JSON.stringify({
+          device_id: document.getElementById("dev-id").value,
+          vehicle_id: document.getElementById("dev-vid").value || null,
+          firmware_version: document.getElementById("dev-fw").value,
+        }),
+      });
+      SVS.closeModal("device-modal");
+      document.getElementById("dev-issued-token").textContent = r.device_token_once;
+      SVS.openModal("dev-token-modal");
+      loadDevices();
+    } catch (err) { SVS.toast(err.message, "danger"); }
+  });
+
+  loadDevices().catch(err => SVS.toast(err.message, "danger"));
+});
+</script>
+{% endblock %}

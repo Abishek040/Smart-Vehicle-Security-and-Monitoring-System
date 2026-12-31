@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Licence Management — SmartBike IoT{% endblock %}
+{% block page_title %}Driving Licence Management{% endblock %}
+
+{% block content %}
+<div class="disclaimer-banner">
+  <span><strong>Important Disclaimer:</strong> Licence validation checks only the owner-managed demo records stored inside this application database. It does <strong>not</strong> connect to any official government driving licence registry.</span>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <div class="filter-bar">
+      <select class="form-control" id="licence-status-filter" style="width:190px;">
+        <option value="">All Licence Statuses</option>
+        <option value="VALID">Valid</option>
+        <option value="EXPIRED">Expired</option>
+        <option value="SUSPENDED">Suspended</option>
+        <option value="REVOKED">Revoked</option>
+      </select>
+    </div>
+    <a href="{{ url_for('dashboard.drivers_page') }}" class="btn btn-sm btn-primary">Edit Records in Drivers</a>
+  </div>
+  <div class="card-body no-pad table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Driver</th>
+          <th>Licence Number</th>
+          <th>Category</th>
+          <th>Expiry Date</th>
+          <th>Effective Status</th>
+          <th>Assigned Vehicles</th>
+          <th>Last Validation</th>
+        </tr>
+      </thead>
+      <tbody id="licences-table-body">
+        <tr><td colspan="7" class="empty-state">Loading licence records…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const filter = document.getElementById("licence-status-filter");
+  async function load() {
+    const qs = filter.value ? `?status=${encodeURIComponent(filter.value)}` : "";
+    const res = await SVS.api(`/api/licences${qs}`);
+    const body = document.getElementById("licences-table-body");
+    body.innerHTML = res.licences.length ? res.licences.map(l => `
+      <tr>
+        <td><a href="/drivers/${encodeURIComponent(l.driver_id)}"><strong>${SVS.escapeHtml(l.driver_name)}</strong></a></td>
+        <td class="mono">${SVS.escapeHtml(l.licence_number)}</td>
+        <td><span class="badge badge-primary">${SVS.escapeHtml(l.licence_category)}</span></td>
+        <td class="mono">${SVS.escapeHtml(l.licence_expiry_date)}</td>
+        <td>${SVS.statusBadge(l.effective_status)}</td>
+        <td class="mono">${SVS.escapeHtml(l.assigned_vehicles.join(", ") || "—")}</td>
+        <td>${SVS.formatDateTime(l.last_validation_at)}</td>
+      </tr>`).join("") : `<tr><td colspan="7" class="empty-state">No matching licence records.</td></tr>`;
+  }
+  filter.addEventListener("change", () => load().catch(e => SVS.toast(e.message, "danger")));
+  load().catch(e => SVS.toast(e.message, "danger"));
+});
+</script>
+{% endblock %}

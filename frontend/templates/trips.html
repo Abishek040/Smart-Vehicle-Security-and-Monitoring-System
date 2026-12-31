@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Trip History — SmartBike IoT{% endblock %}
+{% block page_title %}Trip History{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-header">
+    <div class="filter-bar">
+      <input type="text" class="form-control" id="trip-vehicle-filter" placeholder="Vehicle ID (e.g. BIKE-001)" style="width:170px;" />
+      <input type="text" class="form-control" id="trip-driver-filter" placeholder="Driver ID (e.g. DRV-001)" style="width:170px;" />
+      <select class="form-control" id="trip-status-filter" style="width:150px;">
+        <option value="">All Statuses</option>
+        <option value="ACTIVE">ACTIVE</option>
+        <option value="COMPLETED">COMPLETED</option>
+        <option value="INTERRUPTED">INTERRUPTED</option>
+      </select>
+      <input type="date" class="form-control" id="trip-date-from" style="width:150px;" />
+      <input type="date" class="form-control" id="trip-date-to" style="width:150px;" />
+      <button type="button" class="btn btn-sm btn-primary" id="btn-filter-trips">Filter</button>
+    </div>
+    <span class="badge badge-neutral" id="trip-count-badge">0 trips</span>
+  </div>
+  <div class="card-body no-pad table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Session ID</th>
+          <th>Vehicle</th>
+          <th>Driver</th>
+          <th>Start Time</th>
+          <th>End Time</th>
+          <th>Start / Last GPS</th>
+          <th>Events</th>
+          <th>Status</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="trips-table-body">
+        <tr><td colspan="9" class="empty-state">Loading trips…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/trips.js') }}"></script>
+{% endblock %}

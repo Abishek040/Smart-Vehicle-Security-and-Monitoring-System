@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}Smart Vehicle Security &amp; Monitoring{% endblock %}</title>
+  <meta name="description" content="IoT-Based Smart Vehicle Security and Monitoring System with Biometric Driver Authentication, Driving Licence Validation, GPS Tracking and Accident Detection." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  {% block head_extra %}{% endblock %}
+</head>
+<body>
+  <div class="sidebar-overlay" id="sidebar-overlay"></div>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="Primary Navigation">
+      <div class="sidebar-brand">
+        <div class="brand-icon">SV</div>
+        <div>
+          <div class="brand-title">SmartBike IoT</div>
+          <div class="brand-sub">Security &amp; Monitoring</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section-label">Monitoring</div>
+        <a href="{{ url_for('dashboard.overview_page') }}" class="nav-link {% if active_page == 'overview' %}active{% endif %}">
+          <span class="nav-icon">&#9632;</span> Overview
+        </a>
+        <a href="{{ url_for('dashboard.live_tracking_page') }}" class="nav-link {% if active_page == 'tracking' %}active{% endif %}">
+          <span class="nav-icon">&#9678;</span> Live GPS Tracking
+        </a>
+        <a href="{{ url_for('dashboard.trips_page') }}" class="nav-link {% if active_page == 'trips' %}active{% endif %}">
+          <span class="nav-icon">&#8646;</span> Trip History
+        </a>
+
+        <div class="nav-section-label">Fleet &amp; Access</div>
+        <a href="{{ url_for('dashboard.vehicles_page') }}" class="nav-link {% if active_page == 'vehicles' %}active{% endif %}">
+          <span class="nav-icon">&#9873;</span> Vehicles
+        </a>
+        <a href="{{ url_for('dashboard.drivers_page') }}" class="nav-link {% if active_page == 'drivers' %}active{% endif %}">
+          <span class="nav-icon">&#9679;</span> Driver Management
+        </a>
+        <a href="{{ url_for('dashboard.licences_page') }}" class="nav-link {% if active_page == 'licences' %}active{% endif %}">
+          <span class="nav-icon">&#9745;</span> Licence Management
+        </a>
+
+        <div class="nav-section-label">Safety &amp; System</div>
+        <a href="{{ url_for('dashboard.events_page') }}" class="nav-link {% if active_page == 'events' %}active{% endif %}">
+          <span class="nav-icon">&#9888;</span> Accident Events
+        </a>
+        <a href="{{ url_for('dashboard.notifications_page') }}" class="nav-link {% if active_page == 'notifications' %}active{% endif %}">
+          <span class="nav-icon">&#9993;</span> Notifications
+        </a>
+        <a href="{{ url_for('dashboard.devices_page') }}" class="nav-link {% if active_page == 'devices' %}active{% endif %}">
+          <span class="nav-icon">&#9881;</span> Device Management
+        </a>
+        <a href="{{ url_for('dashboard.settings_page') }}" class="nav-link {% if active_page == 'settings' %}active{% endif %}">
+          <span class="nav-icon">&#9776;</span> Settings
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-chip">
+          <div class="user-name">{{ current_full_name }}</div>
+          <div class="user-role">{{ current_username }} &middot; Owner</div>
+        </div>
+        <a href="{{ url_for('auth.logout_page') }}" class="btn-logout">Logout</a>
+      </div>
+    </aside>
+
+    <div class="main-content">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="mobile-menu-btn" id="mobile-menu-btn" aria-label="Toggle Menu">&#9776;</button>
+          <h1 class="page-title">{% block page_title %}Overview{% endblock %}</h1>
+        </div>
+        <div class="topbar-right">
+          {% if system_mode == 'SIMULATION' %}
+            <span class="mode-pill sim" title="Demo / Simulation mode active"><span class="mode-dot"></span>SIMULATION MODE</span>
+          {% else %}
+            <span class="mode-pill hw" title="Connected hardware mode"><span class="mode-dot"></span>HARDWARE MODE</span>
+          {% endif %}
+          <span class="badge badge-neutral">SMS: {{ sms_provider|upper }}</span>
+        </div>
+      </header>
+
+      <main class="page-body">
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+
+  <!-- Shared Confirmation Modal -->
+  <div class="modal-backdrop" id="confirm-modal">
+    <div class="modal-dialog" style="max-width:440px;">
+      <div class="modal-header">
+        <h3 class="modal-title" id="confirm-modal-title">Confirm Action</h3>
+        <button type="button" class="modal-close" data-close-modal="confirm-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="confirm-modal-message" style="margin:0;color:var(--text-secondary);"></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-close-modal="confirm-modal">Cancel</button>
+        <button type="button" class="btn btn-danger" id="confirm-modal-ok">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container" aria-live="polite"></div>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

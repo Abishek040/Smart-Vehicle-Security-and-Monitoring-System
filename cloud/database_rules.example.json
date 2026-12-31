@@ -1,0 +1,9 @@
+{
+  "rules": {
+    "smart_vehicle_system": {
+      ".read": false,
+      ".write": false,
+      "README": "All reads and writes must go through the authenticated Python Flask backend using a server-side Firebase Admin SDK service account. Never expose this Realtime Database publicly or embed credentials in Pico firmware or frontend JS."
+    }
+  }
+}

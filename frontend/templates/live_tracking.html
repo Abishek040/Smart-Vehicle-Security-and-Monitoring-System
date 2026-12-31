@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Live GPS Tracking — SmartBike IoT{% endblock %}
+{% block page_title %}Live GPS Tracking{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+{% endblock %}
+
+{% block content %}
+<div class="page-header-row">
+  <p class="page-subtitle">Real-time multi-vehicle map powered by Leaflet &amp; OpenStreetMap. Invalid/zero GPS coordinates are never plotted.</p>
+  <div class="btn-group">
+    <span class="badge badge-neutral" id="tracking-last-sync">Updating…</span>
+    <button type="button" class="btn btn-sm btn-outline" id="btn-fit-markers">Fit All Vehicles</button>
+    <button type="button" class="btn btn-sm btn-primary" id="btn-refresh-map">Refresh Now</button>
+  </div>
+</div>
+
+<div class="grid-tracking">
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Fleet Map</h2>
+      <span style="font-size:12px;color:var(--text-muted);">Auto-refreshes every 5s</span>
+    </div>
+    <div class="card-body">
+      <div id="live-map" class="map-container"></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <div class="card-header"><h2 class="card-title">Vehicles</h2></div>
+      <div class="card-body">
+        <div class="vehicle-select-list" id="tracking-vehicle-list">
+          <div class="empty-state">Loading vehicles…</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h2 class="card-title">Selected Vehicle Details</h2></div>
+      <div class="card-body" id="tracking-detail-panel">
+        <div class="empty-state" style="padding:18px 0;">Select a vehicle on the list or map marker to inspect telemetry.</div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{{ url_for('static', filename='js/tracking.js') }}"></script>
+{% endblock %}

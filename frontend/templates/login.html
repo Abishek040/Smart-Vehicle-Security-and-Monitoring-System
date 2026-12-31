@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Owner Login — Smart Vehicle Security &amp; Monitoring</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body class="login-page">
+  <div class="login-card">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:22px;">
+      <div class="brand-icon" style="width:44px;height:44px;font-size:18px;">SV</div>
+      <div>
+        <h1 style="margin:0;font-size:20px;font-weight:700;color:#0f172a;">SmartBike IoT</h1>
+        <p style="margin:2px 0 0;font-size:12.5px;color:#64748b;">Smart Vehicle Security &amp; Monitoring</p>
+      </div>
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, msg in messages %}
+          <div class="alert-box {{ category }}">{{ msg }}</div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    {% if not has_users %}
+      <div class="alert-box warning">
+        No owner account found yet. Run <code>python scripts/create_admin.py</code> to create your owner login securely.
+      </div>
+    {% endif %}
+
+    <form method="POST" action="{{ url_for('auth.login_page', next=request.args.get('next', '')) }}">
+      <div class="form-group" style="margin-bottom:14px;">
+        <label class="form-label" for="username">Username or Email</label>
+        <input class="form-control" id="username" name="username" type="text" required autocomplete="username" placeholder="Enter owner username" />
+      </div>
+      <div class="form-group" style="margin-bottom:20px;">
+        <label class="form-label" for="password">Password</label>
+        <input class="form-control" id="password" name="password" type="password" required autocomplete="current-password" placeholder="Enter password" />
+      </div>
+      <button type="submit" class="btn btn-primary" style="width:100%;padding:10px;">Sign In to Dashboard</button>
+    </form>
+
+    <p style="margin:20px 0 0;font-size:11.5px;color:#64748b;text-align:center;">
+      Educational tabletop bike prototype &middot; Mode: <strong>{{ system_mode }}</strong>
+    </p>
+  </div>
+</body>
+</html>

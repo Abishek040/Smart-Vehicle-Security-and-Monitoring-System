@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 560" width="1100" height="560" font-family="Inter, Segoe UI, Arial, sans-serif">
+  <rect width="1100" height="560" rx="16" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="0" y="0" width="1100" height="68" rx="16" fill="#0f172a"/>
+  <rect x="0" y="48" width="1100" height="20" fill="#0f172a"/>
+  <text x="550" y="34" text-anchor="middle" font-size="20" font-weight="700" fill="#ffffff">Raspberry Pi Pico 2 W — Tabletop Hardware Wiring Schematic</text>
+  <text x="550" y="55" text-anchor="middle" font-size="12" fill="#93c5fd">3.3V GPIO Logic ONLY • BSS138 Shifter Mandatory for 5V LCD • Common GND Required • GP20 = Demo Output Only</text>
+
+  <!-- Center Pico 2 W -->
+  <rect x="405" y="102" width="290" height="390" rx="14" fill="#14532d" stroke="#166534" stroke-width="2.5"/>
+  <rect x="485" y="92" width="130" height="28" rx="4" fill="#94a3b8" stroke="#475569"/>
+  <text x="550" y="110" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f172a">USB-C / Micro-USB</text>
+  <text x="550" y="152" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">Raspberry Pi</text>
+  <text x="550" y="174" text-anchor="middle" font-size="17" font-weight="700" fill="#86efac">Pico 2 W</text>
+  <text x="550" y="195" text-anchor="middle" font-size="11" fill="#dcfce7">RP2350 • 3.3V GPIO</text>
+
+  <!-- Left pin labels -->
+  <g font-size="11.5" font-weight="700" font-family="ui-monospace, Menlo, monospace">
+    <circle cx="417" cy="230" r="5" fill="#facc15"/><text x="428" y="234" fill="#fef08a">GP0 (UART0 TX)</text>
+    <circle cx="417" cy="260" r="5" fill="#facc15"/><text x="428" y="264" fill="#fef08a">GP1 (UART0 RX)</text>
+
+    <circle cx="417" cy="312" r="5" fill="#60a5fa"/><text x="428" y="316" fill="#bfdbfe">GP8 (UART1 TX)</text>
+    <circle cx="417" cy="342" r="5" fill="#60a5fa"/><text x="428" y="346" fill="#bfdbfe">GP9 (UART1 RX)</text>
+
+    <circle cx="417" cy="396" r="5" fill="#c084fc"/><text x="428" y="400" fill="#e9d5ff">GP4 (I2C0 SDA)</text>
+    <circle cx="417" cy="426" r="5" fill="#c084fc"/><text x="428" y="430" fill="#e9d5ff">GP5 (I2C0 SCL)</text>
+
+    <circle cx="417" cy="466" r="5" fill="#ef4444"/><text x="428" y="470" fill="#fecaca">3V3(OUT) / VBUS</text>
+  </g>
+
+  <!-- Right pin labels -->
+  <g font-size="11.5" font-weight="700" font-family="ui-monospace, Menlo, monospace" text-anchor="end">
+    <circle cx="683" cy="230" r="5" fill="#4ade80"/><text x="672" y="234" fill="#bbf7d0">GP14 (Green LED)</text>
+    <circle cx="683" cy="262" r="5" fill="#f87171"/><text x="672" y="266" fill="#fecaca">GP15 (Red LED)</text>
+    <circle cx="683" cy="304" r="5" fill="#fb923c"/><text x="672" y="308" fill="#fed7aa">GP16 (Buzzer NPN)</text>
+    <circle cx="683" cy="356" r="5" fill="#94a3b8"/><text x="672" y="360" fill="#e2e8f0">GP17 (Trip/End)</text>
+    <circle cx="683" cy="386" r="5" fill="#94a3b8"/><text x="672" y="390" fill="#e2e8f0">GP18 (Confirm/Sim)</text>
+    <circle cx="683" cy="416" r="5" fill="#94a3b8"/><text x="672" y="420" fill="#e2e8f0">GP19 (Cancel)</text>
+    <circle cx="683" cy="462" r="5" fill="#38bdf8"/><text x="672" y="466" fill="#bae6fd">GP20 (Demo Lock)</text>
+  </g>
+
+  <!-- Left Modules -->
+  <g>
+    <!-- R307 -->
+    <rect x="34" y="198" width="236" height="82" rx="10" fill="#fefce8" stroke="#eab308" stroke-width="1.8"/>
+    <text x="152" y="220" text-anchor="middle" font-size="13" font-weight="700" fill="#713f12">R307 Fingerprint Sensor</text>
+    <text x="152" y="239" text-anchor="middle" font-size="11" fill="#854d0e">57600 bps • RX←GP0 • TX→GP1</text>
+    <text x="152" y="257" text-anchor="middle" font-size="10.2" fill="#a16207">⚠ Verify TX voltage (shift/divide if 5V)</text>
+    <text x="152" y="272" text-anchor="middle" font-size="10" fill="#854d0e">VCC: Regulated 5V/3.3V per module</text>
+    <line x1="270" y1="230" x2="412" y2="230" stroke="#ca8a04" stroke-width="2.2"/>
+    <line x1="270" y1="260" x2="412" y2="260" stroke="#ca8a04" stroke-width="2.2"/>
+
+    <!-- NEO-M8N -->
+    <rect x="34" y="294" width="236" height="68" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.8"/>
+    <text x="152" y="317" text-anchor="middle" font-size="13" font-weight="700" fill="#1e3a8a">NEO-M8N GPS Module</text>
+    <text x="152" y="336" text-anchor="middle" font-size="11" fill="#1d4ed8">9600 bps • RX←GP8 • TX→GP9</text>
+    <text x="152" y="352" text-anchor="middle" font-size="10.2" fill="#3b82f6">Active ceramic antenna • Common GND</text>
+    <line x1="270" y1="312" x2="412" y2="312" stroke="#2563eb" stroke-width="2.2"/>
+    <line x1="270" y1="342" x2="412" y2="342" stroke="#2563eb" stroke-width="2.2"/>
+
+    <!-- MPU6500 -->
+    <rect x="34" y="378" width="166" height="72" rx="10" fill="#faf5ff" stroke="#a855f7" stroke-width="1.8"/>
+    <text x="117" y="400" text-anchor="middle" font-size="12.5" font-weight="700" fill="#581c87">MPU6500 IMU</text>
+    <text x="117" y="418" text-anchor="middle" font-size="10.8" fill="#6b21a8">Addr 0x68 (AD0=GND)</text>
+    <text x="117" y="435" text-anchor="middle" font-size="10.2" font-weight="700" fill="#7e22ce">WHO_AM_I = 0x70</text>
+
+    <!-- Level Shifter + LCD -->
+    <rect x="218" y="382" width="128" height="62" rx="8" fill="#fef2f2" stroke="#ef4444" stroke-width="1.6"/>
+    <text x="282" y="403" text-anchor="middle" font-size="11" font-weight="700" fill="#991b1b">BSS138 Shifter</text>
+    <text x="282" y="419" text-anchor="middle" font-size="10" fill="#b91c1c">3.3V (LV) ↔ 5V (HV)</text>
+    <text x="282" y="434" text-anchor="middle" font-size="9.5" fill="#991b1b">Protects GP4 / GP5</text>
+
+    <rect x="218" y="462" width="128" height="58" rx="8" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.6"/>
+    <text x="282" y="485" text-anchor="middle" font-size="11.5" font-weight="700" fill="#92400e">16x2 I2C LCD</text>
+    <text x="282" y="502" text-anchor="middle" font-size="10" fill="#92400e">PCF8574 • 0x27/0x3F</text>
+
+    <line x1="200" y1="396" x2="218" y2="396" stroke="#9333ea" stroke-width="2"/>
+    <line x1="200" y1="426" x2="218" y2="426" stroke="#9333ea" stroke-width="2"/>
+    <line x1="346" y1="396" x2="412" y2="396" stroke="#9333ea" stroke-width="2.2"/>
+    <line x1="346" y1="426" x2="412" y2="426" stroke="#9333ea" stroke-width="2.2"/>
+    <line x1="282" y1="444" x2="282" y2="462" stroke="#d97706" stroke-width="2.2"/>
+  </g>
+
+  <!-- Right Modules -->
+  <g>
+    <rect x="804" y="206" width="260" height="72" rx="10" fill="#f0fdf4" stroke="#22c55e" stroke-width="1.8"/>
+    <text x="934" y="229" text-anchor="middle" font-size="13" font-weight="700" fill="#14532d">Status LEDs (+ 220–330Ω)</text>
+    <text x="934" y="248" text-anchor="middle" font-size="11" fill="#166534">Green (GP14): Verified / Unlocked</text>
+    <text x="934" y="265" text-anchor="middle" font-size="11" fill="#b91c1c">Red (GP15): Denied / Suspected Impact</text>
+    <line x1="688" y1="230" x2="804" y2="230" stroke="#16a34a" stroke-width="2.2"/>
+    <line x1="688" y1="262" x2="804" y2="262" stroke="#dc2626" stroke-width="2.2"/>
+
+    <rect x="804" y="289" width="260" height="50" rx="10" fill="#fff7ed" stroke="#f97316" stroke-width="1.8"/>
+    <text x="934" y="311" text-anchor="middle" font-size="12.5" font-weight="700" fill="#9a3412">Active Buzzer + NPN (2N2222)</text>
+    <text x="934" y="328" text-anchor="middle" font-size="10.5" fill="#c2410c">GP16 → 1kΩ → Base • Emitter → GND</text>
+    <line x1="688" y1="304" x2="804" y2="304" stroke="#ea580c" stroke-width="2.2"/>
+
+    <rect x="804" y="350" width="260" height="82" rx="10" fill="#f8fafc" stroke="#64748b" stroke-width="1.8"/>
+    <text x="934" y="372" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">3 Push Buttons (Active-Low)</text>
+    <text x="934" y="391" text-anchor="middle" font-size="10.8" fill="#334155">GP17 → GND: Select / End Demo Trip</text>
+    <text x="934" y="407" text-anchor="middle" font-size="10.8" fill="#334155">GP18 → GND: Confirm / Simulate Impact</text>
+    <text x="934" y="423" text-anchor="middle" font-size="10.8" fill="#334155">GP19 → GND: Cancel Pending Alert</text>
+    <line x1="688" y1="356" x2="804" y2="356" stroke="#64748b" stroke-width="1.8"/>
+    <line x1="688" y1="386" x2="804" y2="386" stroke="#64748b" stroke-width="1.8"/>
+    <line x1="688" y1="416" x2="804" y2="416" stroke="#64748b" stroke-width="1.8"/>
+
+    <rect x="804" y="443" width="260" height="62" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.8"/>
+    <text x="934" y="466" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0c4a6e">Simulated Lock Output (GP20)</text>
+    <text x="934" y="483" text-anchor="middle" font-size="10.5" fill="#0369a1">Low-voltage LED or SG90 demo servo</text>
+    <text x="934" y="497" text-anchor="middle" font-size="9.8" font-weight="700" fill="#991b1b">NO real motorcycle ignition wiring!</text>
+    <line x1="688" y1="462" x2="804" y2="462" stroke="#0284c7" stroke-width="2.2"/>
+  </g>
+
+  <!-- Bottom Ground Rail -->
+  <rect x="34" y="528" width="1032" height="20" rx="5" fill="#e2e8f0" stroke="#94a3b8"/>
+  <text x="550" y="542" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">COMMON GROUND (GND): Regulated 5V Supply • Pico 2 W • R307 • NEO-M8N • MPU6500 • BSS138 • 16x2 LCD • NPN Emitter • Demo Servo</text>
+</svg>

@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+*.egg-info/
+.pytest_cache/
+
+# Secrets & environment
+.env
+*.pem
+*.key
+firebase_config.json
+firebase-adminsdk-*.json
+cloud/firebase_config.json
+firmware/config.py
+
+# Local databases & runtime logs
+*.db
+*.sqlite
+*.sqlite3
+instance/
+logs/
+*.log
+*.jsonl
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo

@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Suspected Accident Events — SmartBike IoT{% endblock %}
+{% block page_title %}Suspected Impact &amp; Accident Events{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+{% endblock %}
+
+{% block content %}
+<div class="disclaimer-banner">
+  <span><strong>Sensor Disclaimer:</strong> Threshold triggers from the MPU6500 indicate a <strong>suspected impact</strong> or manual simulation button press — not a confirmed real-world accident. Always confirm or cancel pending events.</span>
+</div>
+
+<div class="grid-tracking">
+  <div class="card">
+    <div class="card-header">
+      <div class="filter-bar">
+        <input type="text" class="form-control" id="event-vehicle-filter" placeholder="Vehicle ID" style="width:140px;" />
+        <select class="form-control" id="event-status-filter" style="width:190px;">
+          <option value="">All Event States</option>
+          <option value="PENDING_CONFIRMATION">PENDING CONFIRMATION</option>
+          <option value="CONFIRMED">CONFIRMED</option>
+          <option value="CANCELLED">CANCELLED</option>
+          <option value="NOTIFICATION_SENT">NOTIFICATION SENT</option>
+          <option value="NOTIFICATION_FAILED">NOTIFICATION FAILED</option>
+        </select>
+        <button type="button" class="btn btn-sm btn-primary" id="btn-filter-events">Apply</button>
+      </div>
+    </div>
+    <div class="card-body no-pad table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Event</th>
+            <th>Vehicle / Driver</th>
+            <th>Time</th>
+            <th>MPU6500</th>
+            <th>GPS</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="events-table-body">
+          <tr><td colspan="7" class="empty-state">Loading events…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Selected Event Location</h2></div>
+    <div class="card-body">
+      <div id="events-map" class="map-container compact"></div>
+      <div id="event-selected-info" style="margin-top:10px;font-size:12.5px;color:var(--text-secondary);">Click an event row to focus its location.</div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{{ url_for('static', filename='js/events.js') }}"></script>
+{% endblock %}

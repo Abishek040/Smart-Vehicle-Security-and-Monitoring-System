@@ -1,0 +1,151 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 500" width="1100" height="500" font-family="Inter, Segoe UI, Arial, sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#eff6ff"/>
+    </linearGradient>
+    <linearGradient id="picoGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e3a8a"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <marker id="arrBlue" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L9,3 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrGreen" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L9,3 z" fill="#16a34a"/>
+    </marker>
+    <marker id="arrSlate" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L9,3 z" fill="#475569"/>
+    </marker>
+    <filter id="shadow" x="-5%" y="-5%" width="112%" height="116%">
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+  </defs>
+
+  <rect width="1100" height="500" rx="16" fill="url(#bg)" stroke="#cbd5e1" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="550" y="38" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a">System Architecture — Smart Vehicle Security &amp; Monitoring System</text>
+  <text x="550" y="59" text-anchor="middle" font-size="12.5" fill="#475569">Biometric ID stays on-module (R307) • Fail-closed licence validation • Multi-vehicle scalable architecture</text>
+
+  <!-- Zone 1: Vehicle Node -->
+  <rect x="28" y="84" width="380" height="388" rx="12" fill="#ffffff" stroke="#93c5fd" stroke-width="1.5" stroke-dasharray="6,4" filter="url(#shadow)"/>
+  <rect x="28" y="84" width="380" height="34" rx="12" fill="#dbeafe"/>
+  <rect x="28" y="106" width="380" height="12" fill="#dbeafe"/>
+  <text x="218" y="106" text-anchor="middle" font-size="13" font-weight="700" fill="#1e3a8a">1. VEHICLE NODE (BIKE-001 Tabletop Prototype)</text>
+
+  <!-- Sensors Left -->
+  <g font-size="11.5">
+    <rect x="44" y="136" width="144" height="54" rx="8" fill="#f1f5f9" stroke="#94a3b8"/>
+    <text x="116" y="158" text-anchor="middle" font-weight="700" fill="#0f172a">R307 Fingerprint</text>
+    <text x="116" y="176" text-anchor="middle" fill="#475569">UART0 • GP0 / GP1</text>
+
+    <rect x="44" y="206" width="144" height="54" rx="8" fill="#f1f5f9" stroke="#94a3b8"/>
+    <text x="116" y="228" text-anchor="middle" font-weight="700" fill="#0f172a">NEO-M8N GPS</text>
+    <text x="116" y="246" text-anchor="middle" fill="#475569">UART1 • GP8 / GP9</text>
+
+    <rect x="44" y="276" width="144" height="54" rx="8" fill="#f1f5f9" stroke="#94a3b8"/>
+    <text x="116" y="298" text-anchor="middle" font-weight="700" fill="#0f172a">MPU6500 IMU</text>
+    <text x="116" y="316" text-anchor="middle" fill="#475569">I2C0 • WHO_AM_I 0x70</text>
+
+    <rect x="44" y="346" width="144" height="54" rx="8" fill="#f1f5f9" stroke="#94a3b8"/>
+    <text x="116" y="368" text-anchor="middle" font-weight="700" fill="#0f172a">3 Push Buttons</text>
+    <text x="116" y="386" text-anchor="middle" fill="#475569">GP17 / GP18 / GP19</text>
+  </g>
+
+  <!-- Pico 2 W Core -->
+  <rect x="224" y="148" width="166" height="170" rx="12" fill="url(#picoGrad)" filter="url(#shadow)"/>
+  <text x="307" y="182" text-anchor="middle" font-size="14" font-weight="700" fill="#ffffff">Raspberry Pi</text>
+  <text x="307" y="201" text-anchor="middle" font-size="14" font-weight="700" fill="#60a5fa">Pico 2 W</text>
+  <text x="307" y="224" text-anchor="middle" font-size="11" fill="#cbd5e1">RP2350 • 3.3V Logic</text>
+  <text x="307" y="242" text-anchor="middle" font-size="11" fill="#cbd5e1">MicroPython Firmware</text>
+  <rect x="242" y="256" width="130" height="24" rx="5" fill="#2563eb"/>
+  <text x="307" y="272" text-anchor="middle" font-size="10.5" font-weight="600" fill="#fff">2.4 GHz Wi-Fi (CYW43)</text>
+  <text x="307" y="302" text-anchor="middle" font-size="10" fill="#93c5fd">Local JSONL Offline Buffer</text>
+
+  <!-- Outputs -->
+  <rect x="224" y="338" width="166" height="58" rx="8" fill="#fef3c7" stroke="#f59e0b"/>
+  <text x="307" y="361" text-anchor="middle" font-size="11.5" font-weight="700" fill="#92400e">16x2 I2C LCD (0x27)</text>
+  <text x="307" y="379" text-anchor="middle" font-size="10.5" fill="#92400e">via BSS138 3.3V↔5V Shifter</text>
+
+  <rect x="44" y="414" width="346" height="44" rx="8" fill="#dcfce7" stroke="#22c55e"/>
+  <text x="217" y="433" text-anchor="middle" font-size="11.5" font-weight="700" fill="#166534">LEDs (GP14/15) • Buzzer NPN (GP16) • Demo Lock Output (GP20)</text>
+  <text x="217" y="449" text-anchor="middle" font-size="10" fill="#166534">Low-voltage LED / small SG90 servo demo ONLY (no real ignition wiring)</text>
+
+  <!-- Internal lines -->
+  <line x1="188" y1="163" x2="220" y2="195" stroke="#475569" stroke-width="1.6" marker-end="url(#arrSlate)"/>
+  <line x1="188" y1="233" x2="220" y2="233" stroke="#475569" stroke-width="1.6" marker-end="url(#arrSlate)"/>
+  <line x1="188" y1="303" x2="220" y2="268" stroke="#475569" stroke-width="1.6" marker-end="url(#arrSlate)"/>
+  <line x1="188" y1="373" x2="220" y2="305" stroke="#475569" stroke-width="1.6" marker-end="url(#arrSlate)"/>
+  <line x1="307" y1="318" x2="307" y2="335" stroke="#475569" stroke-width="1.6" marker-end="url(#arrSlate)"/>
+  <line x1="307" y1="396" x2="307" y2="411" stroke="#475569" stroke-width="1.6" marker-end="url(#arrSlate)"/>
+
+  <!-- Zone 2: Cloud / Backend -->
+  <rect x="462" y="84" width="320" height="388" rx="12" fill="#ffffff" stroke="#86efac" stroke-width="1.5" stroke-dasharray="6,4" filter="url(#shadow)"/>
+  <rect x="462" y="84" width="320" height="34" rx="12" fill="#dcfce7"/>
+  <rect x="462" y="106" width="320" height="12" fill="#dcfce7"/>
+  <text x="622" y="106" text-anchor="middle" font-size="13" font-weight="700" fill="#166534">2. CLOUD &amp; FLASK BACKEND</text>
+
+  <rect x="484" y="138" width="276" height="134" rx="10" fill="#0f172a"/>
+  <text x="622" y="164" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">Python Flask REST API</text>
+  <text x="622" y="185" text-anchor="middle" font-size="11" fill="#93c5fd">X-Device-Token &amp; Session Cookie Auth</text>
+  <g font-size="10.8" fill="#e2e8f0">
+    <text x="502" y="208">• Fingerprint ID &amp; Driver Mapping</text>
+    <text x="502" y="226">• Stored Licence Validation (Fail-Closed)</text>
+    <text x="502" y="244">• Multi-Vehicle Heartbeat &amp; Trips</text>
+    <text x="502" y="262">• GPS Filtering &amp; Suspected Impact Logic</text>
+  </g>
+
+  <rect x="484" y="294" width="276" height="74" rx="10" fill="#eff6ff" stroke="#3b82f6"/>
+  <text x="622" y="320" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e3a8a">Database Layer</text>
+  <text x="622" y="340" text-anchor="middle" font-size="11" fill="#1e40af">SQLite (Local Dev / Default)</text>
+  <text x="622" y="357" text-anchor="middle" font-size="10.5" fill="#3b82f6">+ Optional Firebase RTDB Cloud Sync</text>
+
+  <rect x="484" y="388" width="276" height="66" rx="10" fill="#fef2f2" stroke="#ef4444"/>
+  <text x="622" y="414" text-anchor="middle" font-size="12.5" font-weight="700" fill="#991b1b">SMS Gateway Adapter</text>
+  <text x="622" y="434" text-anchor="middle" font-size="11" fill="#b91c1c">Mock Mode • Textbee API • Fast2SMS API</text>
+
+  <line x1="622" y1="272" x2="622" y2="290" stroke="#2563eb" stroke-width="2" marker-end="url(#arrBlue)"/>
+  <line x1="622" y1="368" x2="622" y2="384" stroke="#2563eb" stroke-width="2" marker-end="url(#arrBlue)"/>
+
+  <!-- Zone 3: Owner Dashboard -->
+  <rect x="836" y="84" width="236" height="388" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="836" y="84" width="236" height="34" rx="12" fill="#0f172a"/>
+  <rect x="836" y="106" width="236" height="12" fill="#0f172a"/>
+  <text x="954" y="106" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">3. OWNER DASHBOARD</text>
+
+  <g font-size="11.5" fill="#0f172a">
+    <rect x="854" y="138" width="200" height="32" rx="6" fill="#eff6ff" stroke="#bfdbfe"/>
+    <text x="954" y="159" text-anchor="middle" font-weight="600">Fleet Overview &amp; KPIs</text>
+
+    <rect x="854" y="179" width="200" height="32" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/>
+    <text x="954" y="200" text-anchor="middle" font-weight="600">Multi-Vehicle Management</text>
+
+    <rect x="854" y="220" width="200" height="32" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/>
+    <text x="954" y="241" text-anchor="middle" font-weight="600">Drivers &amp; R307 Enrolment</text>
+
+    <rect x="854" y="261" width="200" height="32" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/>
+    <text x="954" y="282" text-anchor="middle" font-weight="600">Licence Expiry Records</text>
+
+    <rect x="854" y="302" width="200" height="32" rx="6" fill="#dcfce7" stroke="#86efac"/>
+    <text x="954" y="323" text-anchor="middle" font-weight="600" fill="#166534">Live GPS Map (Leaflet/OSM)</text>
+
+    <rect x="854" y="343" width="200" height="32" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/>
+    <text x="954" y="364" text-anchor="middle" font-weight="600">Trip History &amp; Filters</text>
+
+    <rect x="854" y="384" width="200" height="32" rx="6" fill="#fef3c7" stroke="#fcd34d"/>
+    <text x="954" y="405" text-anchor="middle" font-weight="600" fill="#92400e">Suspected Impact Alerts</text>
+
+    <rect x="854" y="425" width="200" height="32" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/>
+    <text x="954" y="446" text-anchor="middle" font-weight="600">Devices &amp; SMS Logs</text>
+  </g>
+
+  <!-- Inter-zone arrows -->
+  <line x1="408" y1="210" x2="460" y2="210" stroke="#2563eb" stroke-width="2.6" marker-end="url(#arrBlue)"/>
+  <text x="434" y="198" text-anchor="middle" font-size="10" font-weight="700" fill="#1d4ed8">HTTPS</text>
+  <text x="434" y="226" text-anchor="middle" font-size="9.5" fill="#475569">REST</text>
+
+  <line x1="782" y1="210" x2="834" y2="210" stroke="#16a34a" stroke-width="2.6" marker-end="url(#arrGreen)"/>
+  <text x="808" y="198" text-anchor="middle" font-size="10" font-weight="700" fill="#15803d">JSON</text>
+  <text x="808" y="226" text-anchor="middle" font-size="9.5" fill="#475569">API</text>
+</svg>

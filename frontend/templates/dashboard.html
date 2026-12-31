@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Overview — SmartBike IoT{% endblock %}
+{% block page_title %}Fleet Overview{% endblock %}
+
+{% block content %}
+<div class="disclaimer-banner">
+  <span><strong>Educational Tabletop Prototype:</strong> Lock/unlock indicators control a low-voltage demonstration output only. Driving licence checks verify owner-stored database records (not official government registries).</span>
+  <span id="overview-refresh-label" class="mono" style="white-space:nowrap;">Live</span>
+</div>
+
+<section class="stats-grid" id="summary-cards">
+  <div class="stat-card"><div class="stat-label">Registered Vehicles</div><div class="stat-value" id="stat-total-vehicles">—</div><div class="stat-meta" id="stat-online-meta">Loading…</div></div>
+  <div class="stat-card"><div class="stat-label">Online Vehicles</div><div class="stat-value success" id="stat-online-vehicles">—</div><div class="stat-meta">Heartbeat active</div></div>
+  <div class="stat-card"><div class="stat-label">Offline Vehicles</div><div class="stat-value danger" id="stat-offline-vehicles">—</div><div class="stat-meta">Timed out / standby</div></div>
+  <div class="stat-card"><div class="stat-label">Locked / Unlocked</div><div class="stat-value primary" id="stat-lock-ratio">—</div><div class="stat-meta">Simulated lock state</div></div>
+  <div class="stat-card"><div class="stat-label">Registered Drivers</div><div class="stat-value" id="stat-drivers">—</div><div class="stat-meta">Active records</div></div>
+  <div class="stat-card"><div class="stat-label">Active Trips</div><div class="stat-value success" id="stat-active-trips">—</div><div class="stat-meta">In progress</div></div>
+  <div class="stat-card"><div class="stat-label">Suspected Impacts</div><div class="stat-value warning" id="stat-events">—</div><div class="stat-meta" id="stat-events-meta">Events recorded</div></div>
+  <div class="stat-card"><div class="stat-label">Notifications</div><div class="stat-value" id="stat-notifications">—</div><div class="stat-meta" id="stat-sms-meta">SMS gateway log</div></div>
+</section>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Vehicle Connection Status</h2>
+      <a href="{{ url_for('dashboard.vehicles_page') }}" class="btn btn-sm btn-outline">Manage Vehicles</a>
+    </div>
+    <div class="card-body no-pad table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr><th>Vehicle</th><th>Connection</th><th>Lock State</th><th>Trip</th><th>Last Seen</th></tr>
+        </thead>
+        <tbody id="overview-vehicles-body">
+          <tr><td colspan="5" class="empty-state">Loading vehicles…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Recent Activity Feed</h2>
+      <button type="button" class="btn btn-sm btn-outline" id="btn-refresh-overview">Refresh</button>
+    </div>
+    <div class="card-body no-pad">
+      <div class="activity-list" id="overview-activity-list">
+        <div class="empty-state">Loading activity…</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Latest Authentication Results</h2>
+      <a href="{{ url_for('dashboard.drivers_page') }}" class="btn btn-sm btn-outline">Drivers</a>
+    </div>
+    <div class="card-body no-pad table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Time</th><th>Vehicle</th><th>FP Slot</th><th>Result</th></tr></thead>
+        <tbody id="overview-auth-body">
+          <tr><td colspan="4" class="empty-state">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Latest Suspected Impact Alerts</h2>
+      <a href="{{ url_for('dashboard.events_page') }}" class="btn btn-sm btn-outline">View All</a>
+    </div>
+    <div class="card-body no-pad table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Event</th><th>Vehicle</th><th>Accel</th><th>Status</th></tr></thead>
+        <tbody id="overview-events-body">
+          <tr><td colspan="4" class="empty-state">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Latest Valid Vehicle Locations</h2>
+    <a href="{{ url_for('dashboard.live_tracking_page') }}" class="btn btn-sm btn-primary">Open Live Map</a>
+  </div>
+  <div class="card-body no-pad table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Vehicle</th><th>Connection</th><th>Coordinates</th><th>Speed</th><th>Satellites</th><th>Age</th></tr></thead>
+      <tbody id="overview-locations-body">
+        <tr><td colspan="6" class="empty-state">Loading…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

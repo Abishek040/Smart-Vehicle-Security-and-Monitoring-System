@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}Vehicle Details — {{ vehicle_id }}{% endblock %}
+{% block page_title %}Vehicle Details: {{ vehicle_id }}{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+{% endblock %}
+
+{% block content %}
+<div class="page-header-row">
+  <a href="{{ url_for('dashboard.vehicles_page') }}" class="btn btn-sm btn-outline">&larr; Back to Vehicles</a>
+  <div id="vd-badges" class="btn-group"></div>
+</div>
+
+<div class="card">
+  <div class="card-header"><h2 class="card-title" id="vd-name">Loading…</h2></div>
+  <div class="card-body">
+    <div class="kv-grid" id="vd-summary"></div>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Last Known Location &amp; Trail</h2></div>
+    <div class="card-body">
+      <div id="vd-map" class="map-container compact"></div>
+      <div id="vd-loc-meta" style="margin-top:10px;font-size:12.5px;color:var(--text-secondary);"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Assigned Drivers &amp; Fingerprint Slots</h2></div>
+    <div class="card-body no-pad table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Driver</th><th>Licence</th><th>FP Status</th></tr></thead>
+        <tbody id="vd-drivers-body"><tr><td colspan="3" class="empty-state">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Recent Trips</h2></div>
+    <div class="card-body no-pad table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Session</th><th>Driver</th><th>Start</th><th>Status</th></tr></thead>
+        <tbody id="vd-trips-body"><tr><td colspan="4" class="empty-state">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Recent Suspected Impact Events</h2></div>
+    <div class="card-body no-pad table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Event</th><th>Accel (g)</th><th>Gyro (dps)</th><th>Status</th></tr></thead>
+        <tbody id="vd-events-body"><tr><td colspan="4" class="empty-state">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+document.addEventListener("DOMContentLoaded", async () => {
+  const vid = "{{ vehicle_id }}";
+  try {
+    const res = await SVS.api(`/api/vehicles/${encodeURIComponent(vid)}`);
+    const v = res.vehicle;
+    document.getElementById("vd-name").textContent = `${v.vehicle_name} (${v.vehicle_id})`;
+    document.getElementById("vd-badges").innerHTML = `${SVS.statusBadge(v.connection_status)} ${SVS.statusBadge(v.lock_status)} ${SVS.statusBadge(v.trip_status)}`;
+    document.getElementById("vd-summary").innerHTML = `
+      <div class="kv-item"><div class="kv-label">Registration</div><div class="kv-val mono">${SVS.escapeHtml(v.registration_number || "—")}</div></div>
+      <div class="kv-item"><div class="kv-label">Type</div><div class="kv-val">${SVS.escapeHtml(v.vehicle_type)}</div></div>
+      <div class="kv-item"><div class="kv-label">Device ID</div><div class="kv-val mono">${SVS.escapeHtml(v.device_id || "Unpaired")}</div></div>
+      <div class="kv-item"><div class="kv-label">Firmware</div><div class="kv-val mono">${SVS.escapeHtml(v.firmware_version || "—")}</div></div>
+      <div class="kv-item"><div class="kv-label">Last Seen</div><div class="kv-val">${SVS.timeAgo(v.last_seen)}</div></div>
+    `;
+
+    const drvBody = document.getElementById("vd-drivers-body");
+    drvBody.innerHTML = res.assigned_drivers.length ? res.assigned_drivers.map(d => `
+      <tr>
+        <td><a href="/drivers/${encodeURIComponent(d.driver_id)}"><strong>${SVS.escapeHtml(d.full_name)}</strong></a><div class="mono" style="font-size:11px;color:var(--text-muted);">${SVS.escapeHtml(d.driver_id)}</div></td>
+        <td>${SVS.statusBadge(d.effective_licence_status)}</td>
+        <td>${SVS.statusBadge(d.fingerprint_status)}</td>
+      </tr>`).join("") : `<tr><td colspan="3" class="empty-state">No drivers assigned.</td></tr>`;
+
+    const trBody = document.getElementById("vd-trips-body");
+    trBody.innerHTML = res.recent_trips.length ? res.recent_trips.map(t => `
+      <tr><td class="mono">${SVS.escapeHtml(t.session_id)}</td><td>${SVS.escapeHtml(t.driver_name)}</td><td>${SVS.formatDateTime(t.start_time)}</td><td>${SVS.statusBadge(t.trip_status)}</td></tr>`).join("") : `<tr><td colspan="4" class="empty-state">No trips recorded.</td></tr>`;
+
+    const evBody = document.getElementById("vd-events-body");
+    evBody.innerHTML = res.recent_events.length ? res.recent_events.map(e => `
+      <tr><td class="mono">${SVS.escapeHtml(e.event_id)}</td><td>${e.acceleration_magnitude} g</td><td>${e.gyroscope_magnitude}</td><td>${SVS.statusBadge(e.event_status)}</td></tr>`).join("") : `<tr><td colspan="4" class="empty-state">No suspected impact events.</td></tr>`;
+
+    const loc = v.last_location;
+    if (loc) {
+      const map = L.map("vd-map").setView([loc.latitude, loc.longitude], 14);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap" }).addTo(map);
+      if (res.track.length > 1) {
+        L.polyline(res.track.map(p => [p.latitude, p.longitude]), { color: "#2563eb", weight: 4 }).addTo(map);
+      }
+      L.marker([loc.latitude, loc.longitude]).addTo(map).bindPopup(`<strong>${SVS.escapeHtml(v.vehicle_name)}</strong><br>${loc.latitude}, ${loc.longitude}`).openPopup();
+      document.getElementById("vd-loc-meta").textContent = `Last fix: ${loc.latitude}, ${loc.longitude} (${loc.age_seconds}s ago, ${loc.satellites ?? "—"} satellites)`;
+    } else {
+      document.getElementById("vd-map").innerHTML = `<div class="empty-state" style="padding-top:110px;">GPS signal unavailable — no valid coordinates recorded yet.</div>`;
+    }
+  } catch (err) {
+    SVS.toast(err.message, "danger");
+  }
+});
+</script>
+{% endblock %}

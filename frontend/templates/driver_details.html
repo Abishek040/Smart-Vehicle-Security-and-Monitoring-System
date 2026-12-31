@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Driver Details — {{ driver_id }}{% endblock %}
+{% block page_title %}Driver Profile: {{ driver_id }}{% endblock %}
+
+{% block content %}
+<div class="page-header-row">
+  <a href="{{ url_for('dashboard.drivers_page') }}" class="btn btn-sm btn-outline">&larr; Back to Drivers</a>
+  <div id="dd-badges" class="btn-group"></div>
+</div>
+
+<div class="card">
+  <div class="card-header"><h2 class="card-title" id="dd-name">Loading…</h2></div>
+  <div class="card-body">
+    <div class="kv-grid" id="dd-info"></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header"><h2 class="card-title">Fingerprint Template Slot Mappings (No Biometric Data Stored)</h2></div>
+  <div class="card-body no-pad table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Mapping ID</th><th>Vehicle</th><th>R307 Slot ID</th><th>Mode</th><th>Status</th><th>Updated</th></tr></thead>
+      <tbody id="dd-mappings-body"><tr><td colspan="6" class="empty-state">Loading…</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", async () => {
+  try {
+    const res = await SVS.api("/api/drivers/{{ driver_id }}");
+    const d = res.driver;
+    document.getElementById("dd-name").textContent = d.full_name;
+    document.getElementById("dd-badges").innerHTML = `${SVS.statusBadge(d.effective_licence_status)} ${SVS.statusBadge(d.fingerprint_status)}`;
+    document.getElementById("dd-info").innerHTML = `
+      <div class="kv-item"><div class="kv-label">Driver ID</div><div class="kv-val mono">${SVS.escapeHtml(d.driver_id)}</div></div>
+      <div class="kv-item"><div class="kv-label">Phone</div><div class="kv-val">${SVS.escapeHtml(d.phone)}</div></div>
+      <div class="kv-item"><div class="kv-label">Email</div><div class="kv-val">${SVS.escapeHtml(d.email || "—")}</div></div>
+      <div class="kv-item"><div class="kv-label">Licence No</div><div class="kv-val mono">${SVS.escapeHtml(d.licence_number)}</div></div>
+      <div class="kv-item"><div class="kv-label">Category</div><div class="kv-val">${SVS.escapeHtml(d.licence_category)}</div></div>
+      <div class="kv-item"><div class="kv-label">Expiry Date</div><div class="kv-val">${SVS.escapeHtml(d.licence_expiry_date)}</div></div>
+      <div class="kv-item"><div class="kv-label">Assigned Vehicles</div><div class="kv-val mono">${SVS.escapeHtml(d.assigned_vehicle_ids.join(", ") || "None")}</div></div>
+    `;
+    const body = document.getElementById("dd-mappings-body");
+    body.innerHTML = d.fingerprint_mappings.length ? d.fingerprint_mappings.map(m => `
+      <tr>
+        <td class="mono">${SVS.escapeHtml(m.mapping_id)}</td>
+        <td class="mono">${SVS.escapeHtml(m.vehicle_id)}</td>
+        <td class="mono">#${m.fingerprint_id ?? "—"}</td>
+        <td>${SVS.escapeHtml(m.enrolment_mode)}</td>
+        <td>${SVS.statusBadge(m.enrolment_status)}</td>
+        <td>${SVS.formatDateTime(m.updated_at)}</td>
+      </tr>`).join("") : `<tr><td colspan="6" class="empty-state">No fingerprint slot mappings created yet.</td></tr>`;
+  } catch (err) {
+    SVS.toast(err.message, "danger");
+  }
+});
+</script>
+{% endblock %}

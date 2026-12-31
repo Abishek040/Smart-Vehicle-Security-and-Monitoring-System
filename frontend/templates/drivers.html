@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block title %}Drivers — SmartBike IoT{% endblock %}
+{% block page_title %}Driver Management{% endblock %}
+
+{% block content %}
+<div class="disclaimer-banner">
+  <span><strong>Biometric Privacy:</strong> Fingerprint templates stay strictly inside the R307 hardware sensor module. Only numeric template slot IDs are stored here.</span>
+</div>
+
+<div class="page-header-row">
+  <p class="page-subtitle">Add authorised drivers, manage stored driving licence records, assign vehicles, and initiate R307 fingerprint enrolment.</p>
+  <button type="button" class="btn btn-primary" id="btn-add-driver">+ Add Driver</button>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <input type="text" class="form-control" id="driver-search" placeholder="Search driver name, ID, or licence number…" style="width:290px;" />
+    <span class="badge badge-neutral" id="driver-count-badge">0 drivers</span>
+  </div>
+  <div class="card-body no-pad table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Driver</th>
+          <th>Contact</th>
+          <th>Licence (Stored Record)</th>
+          <th>Assigned Vehicles</th>
+          <th>Fingerprint Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="drivers-table-body">
+        <tr><td colspan="6" class="empty-state">Loading drivers…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Add/Edit Driver Modal -->
+<div class="modal-backdrop" id="driver-modal">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <h3 class="modal-title" id="driver-modal-title">Add Driver</h3>
+      <button type="button" class="modal-close" data-close-modal="driver-modal">&times;</button>
+    </div>
+    <form id="driver-form">
+      <div class="modal-body">
+        <input type="hidden" id="driver-edit-mode" value="create" />
+        <div class="form-grid">
+          <div class="form-group">
+            <label class="form-label" for="df-id">Driver ID *</label>
+            <input class="form-control mono" id="df-id" required placeholder="e.g. DRV-005" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="df-name">Full Name *</label>
+            <input class="form-control" id="df-name" required placeholder="e.g. Vikram S" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="df-phone">Phone Number *</label>
+            <input class="form-control" id="df-phone" required placeholder="+919876543210" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="df-email">Email (Optional)</label>
+            <input class="form-control" id="df-email" type="email" placeholder="driver@example.com" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="df-lic-no">Licence Number *</label>
+            <input class="form-control mono" id="df-lic-no" required placeholder="TN0920240012345" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="df-lic-cat">Licence Category *</label>
+            <select class="form-control" id="df-lic-cat">
+              <option value="MCWG">MCWG (Motorcycle With Gear)</option>
+              <option value="MCWOG">MCWOG (Gearless Two-Wheeler)</option>
+              <option value="LMV+MCWG">LMV + MCWG</option>
+              <option value="LMV">LMV (Car Only — mismatch test)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="df-lic-exp">Licence Expiry Date *</label>
+            <input class="form-control" id="df-lic-exp" type="date" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="df-lic-status">Stored Licence Status</label>
+            <select class="form-control" id="df-lic-status">
+              <option value="ACTIVE">ACTIVE</option>
+              <option value="SUSPENDED">SUSPENDED</option>
+              <option value="REVOKED">REVOKED</option>
+            </select>
+          </div>
+          <div class="form-group full">
+            <label class="form-label">Assign Vehicle(s)</label>
+            <div class="checkbox-grid" id="df-vehicle-checks"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-close-modal="driver-modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Driver</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Fingerprint Enrolment Modal -->
+<div class="modal-backdrop" id="enrol-modal">
+  <div class="modal-dialog" style="max-width:500px;">
+    <div class="modal-header">
+      <h3 class="modal-title">Initiate Fingerprint Enrolment</h3>
+      <button type="button" class="modal-close" data-close-modal="enrol-modal">&times;</button>
+    </div>
+    <form id="enrol-form">
+      <div class="modal-body">
+        <input type="hidden" id="enrol-driver-id" />
+        <p style="margin-top:0;font-size:13px;color:var(--text-secondary);">
+          Target driver: <strong id="enrol-driver-name">—</strong><br />
+          Physical fingerprint enrolment requires the driver to place their finger on the R307 sensor. Templates remain on the sensor.
+        </p>
+        <div class="form-group" style="margin-bottom:12px;">
+          <label class="form-label" for="enrol-vehicle">Target Vehicle Device *</label>
+          <select class="form-control" id="enrol-vehicle" required></select>
+        </div>
+        <div class="form-group" style="margin-bottom:12px;">
+          <label class="form-label" for="enrol-mode">Enrolment Mode</label>
+          <select class="form-control" id="enrol-mode">
+            <option value="REMOTE">Remote Command to Pico 2 W (sets status PENDING)</option>
+            <option value="MANUAL_LOCAL">Manual / Local Enrolment Slot Mapping</option>
+            <option value="SIMULATION">Simulation Slot Mapping (Pre-Hardware Testing)</option>
+          </select>
+        </div>
+        <div class="form-group" id="enrol-slot-group">
+          <label class="form-label" for="enrol-slot">R307 Template Slot ID (0–999)</label>
+          <input class="form-control mono" id="enrol-slot" type="number" min="0" max="999" placeholder="Optional for REMOTE; required for Manual/Sim" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-close-modal="enrol-modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">Start Enrolment</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/drivers.js') }}"></script>
+{% endblock %}

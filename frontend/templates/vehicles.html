@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}Vehicles — SmartBike IoT{% endblock %}
+{% block page_title %}Vehicle Management{% endblock %}
+
+{% block content %}
+<div class="page-header-row">
+  <div>
+    <p class="page-subtitle">Manage registered bikes, paired Pico 2 W controllers, online heartbeat status, and simulated lock states.</p>
+  </div>
+  <button type="button" class="btn btn-primary" id="btn-add-vehicle">+ Add Vehicle</button>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <div class="filter-bar">
+      <input type="text" class="form-control" id="vehicle-search" placeholder="Search ID, name, or reg number…" style="width:260px;" />
+      <select class="form-control" id="vehicle-status-filter" style="width:160px;">
+        <option value="">All Statuses</option>
+        <option value="ONLINE">Online</option>
+        <option value="OFFLINE">Offline</option>
+        <option value="UNLOCKED">Unlocked</option>
+        <option value="LOCKED">Locked</option>
+      </select>
+    </div>
+    <span class="badge badge-neutral" id="vehicle-count-badge">0 vehicles</span>
+  </div>
+  <div class="card-body no-pad table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Vehicle ID</th>
+          <th>Name / Reg No</th>
+          <th>Device ID</th>
+          <th>Connection</th>
+          <th>Lock State</th>
+          <th>Trip</th>
+          <th>Last GPS</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="vehicles-table-body">
+        <tr><td colspan="8" class="empty-state">Loading vehicles…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Add/Edit Vehicle Modal -->
+<div class="modal-backdrop" id="vehicle-modal">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <h3 class="modal-title" id="vehicle-modal-title">Add Vehicle</h3>
+      <button type="button" class="modal-close" data-close-modal="vehicle-modal">&times;</button>
+    </div>
+    <form id="vehicle-form">
+      <div class="modal-body">
+        <input type="hidden" id="vehicle-edit-mode" value="create" />
+        <div class="form-grid">
+          <div class="form-group">
+            <label class="form-label" for="vf-id">Vehicle ID *</label>
+            <input class="form-control mono" id="vf-id" required placeholder="e.g. BIKE-004" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="vf-name">Vehicle Name *</label>
+            <input class="form-control" id="vf-name" required placeholder="e.g. Campus Bike" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="vf-reg">Registration Number (Demo)</label>
+            <input class="form-control mono" id="vf-reg" placeholder="e.g. TN-09-XX-0004" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="vf-type">Vehicle Type</label>
+            <select class="form-control" id="vf-type">
+              <option value="MOTORCYCLE">Motorcycle / Bike</option>
+              <option value="SCOOTER">Scooter</option>
+              <option value="CAR">Car (Future expansion)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="vf-device">Assigned Device ID</label>
+            <input class="form-control mono" id="vf-device" placeholder="e.g. PICO-BIKE-004" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="vf-status">Active Status</label>
+            <select class="form-control" id="vf-status">
+              <option value="ACTIVE">ACTIVE</option>
+              <option value="INACTIVE">INACTIVE</option>
+            </select>
+          </div>
+          <div class="form-group full">
+            <label class="form-label" for="vf-desc">Description</label>
+            <textarea class="form-control" id="vf-desc" placeholder="Optional hardware notes or prototype details"></textarea>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-close-modal="vehicle-modal">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="vf-submit-btn">Save Vehicle</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- One-time Device Token Display Modal -->
+<div class="modal-backdrop" id="token-modal">
+  <div class="modal-dialog" style="max-width:480px;">
+    <div class="modal-header">
+      <h3 class="modal-title">Device API Token Issued</h3>
+      <button type="button" class="modal-close" data-close-modal="token-modal">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p style="margin-top:0;color:var(--text-secondary);">Copy this token into <code>firmware/config.py</code> on your Pico 2 W. For security, only its SHA-256 hash is stored and it cannot be displayed again.</p>
+      <div class="token-box" id="issued-token-value"></div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-outline" id="btn-copy-token">Copy Token</button>
+      <button type="button" class="btn btn-primary" data-close-modal="token-modal">Done</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/vehicles.js') }}"></script>
+{% endblock %}

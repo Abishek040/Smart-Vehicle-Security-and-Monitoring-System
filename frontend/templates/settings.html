@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Settings — SmartBike IoT{% endblock %}
+{% block page_title %}System Settings{% endblock %}
+
+{% block content %}
+<div class="grid-2" style="grid-template-columns:1.35fr 1fr;">
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Operational Parameters</h2></div>
+    <div class="card-body">
+      <form id="settings-form">
+        <div id="settings-fields" class="form-grid"></div>
+        <div style="margin-top:18px;display:flex;justify-content:flex-end;">
+          <button type="submit" class="btn btn-primary">Save Settings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Runtime Environment (Read-Only)</h2></div>
+    <div class="card-body">
+      <div id="runtime-info" class="kv-grid" style="grid-template-columns:1fr;"></div>
+      <p style="font-size:12px;color:var(--text-muted);margin:14px 0 0;">
+        Switch between <code>SIMULATION</code> and <code>HARDWARE</code> mode, SMS gateway providers, and Firebase sync in your server <code>.env</code> file. Secrets are never exposed to the browser.
+      </p>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", async () => {
+  try {
+    const res = await SVS.api("/api/settings");
+    const fieldsEl = document.getElementById("settings-fields");
+    fieldsEl.innerHTML = res.settings.map(s => `
+      <div class="form-group full">
+        <label class="form-label" for="set-${SVS.escapeHtml(s.key)}">${SVS.escapeHtml(s.key.replace(/_/g, " ").toUpperCase())}</label>
+        <input class="form-control mono" id="set-${SVS.escapeHtml(s.key)}" data-setting-key="${SVS.escapeHtml(s.key)}" value="${SVS.escapeHtml(s.value)}" />
+        <span style="font-size:11.5px;color:var(--text-muted);">${SVS.escapeHtml(s.description)}</span>
+      </div>`).join("");
+
+    const rt = res.runtime;
+    document.getElementById("runtime-info").innerHTML = `
+      <div class="kv-item"><div class="kv-label">System Mode</div><div class="kv-val">${SVS.escapeHtml(rt.system_mode)}</div></div>
+      <div class="kv-item"><div class="kv-label">Database Backend</div><div class="kv-val">${SVS.escapeHtml(rt.database_backend)}</div></div>
+      <div class="kv-item"><div class="kv-label">SMS Provider</div><div class="kv-val mono">${SVS.escapeHtml(rt.sms_provider.toUpperCase())}</div></div>
+      <div class="kv-item"><div class="kv-label">SMS API Key Configured</div><div class="kv-val">${rt.sms_api_key_configured ? "Yes (hidden)" : "No (use mock mode for local testing)"}</div></div>
+      <div class="kv-item"><div class="kv-label">Firebase Cloud Sync</div><div class="kv-val">${rt.firebase_enabled ? "Enabled" : "Disabled (local SQLite only)"}</div></div>
+    `;
+
+    document.getElementById("settings-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = {};
+      document.querySelectorAll("[data-setting-key]").forEach(inp => {
+        payload[inp.dataset.settingKey] = inp.value;
+      });
+      try {
+        await SVS.api("/api/settings", { method: "PUT", body: JSON.stringify(payload) });
+        SVS.toast("Settings updated successfully.", "success");
+      } catch (err) { SVS.toast(err.message, "danger"); }
+    });
+  } catch (err) {
+    SVS.toast(err.message, "danger");
+  }
+});
+</script>
+{% endblock %}
